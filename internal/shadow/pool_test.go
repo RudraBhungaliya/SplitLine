@@ -48,8 +48,10 @@ func TestWorkerSendsTheCopy(t *testing.T) {
 			}
 			w.WriteHeader(500) // still an answer
 		})
-		j.body = bytes.NewBufferString("data")
-		p.buffered.Add(4) // as Tee would have
+		upload := httptest.NewRequest("POST", "/", strings.NewReader("data"))
+		body := p.memory.Request(upload, 10)
+		io.ReadAll(upload.Body)
+		j.body, _ = body.Take()
 		p.submit(j)
 		expectStats(t, p, Stats{Sent: 1})
 	})
