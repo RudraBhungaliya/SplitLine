@@ -48,10 +48,17 @@ var defaultTimeouts = Timeouts{
 	Shutdown:       15 * time.Second,
 }
 
+// Values of Upstream.Balance.
+const (
+	RoundRobin = "round_robin" // the default
+	EWMA       = "ewma"        // prefer targets that respond quickly
+)
+
 // Upstream is a named group of interchangeable backend servers.
 type Upstream struct {
 	Name    string   `yaml:"name"`
 	Targets []string `yaml:"targets"`
+	Balance string   `yaml:"balance"`
 }
 
 // Route sends requests matching Host and PathPrefix to an upstream.

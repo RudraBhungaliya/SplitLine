@@ -82,6 +82,9 @@ func (c *Config) validateUpstreams() error {
 				errs = append(errs, fmt.Errorf("%s.targets[%d]: %w", at, j, err))
 			}
 		}
+		if u.Balance != "" && u.Balance != RoundRobin && u.Balance != EWMA {
+			errs = append(errs, fmt.Errorf("%s: balance %q must be %s or %s", at, u.Balance, RoundRobin, EWMA))
+		}
 	}
 	return errors.Join(errs...)
 }

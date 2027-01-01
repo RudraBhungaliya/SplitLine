@@ -107,6 +107,10 @@ func TestValidateIgnoreRules(t *testing.T) {
 	}
 }
 
+func TestValidateBalance(t *testing.T) {
+	invalid(t, "unknown", func(c *Config) { c.Upstreams[0].Balance = "random" }, "upstreams[0]: balance")
+}
+
 func TestValidateReportsEveryProblem(t *testing.T) {
 	invalid(t, "all", func(c *Config) {
 		c.Listen = ""
