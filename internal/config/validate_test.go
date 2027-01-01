@@ -136,6 +136,10 @@ func TestValidateShadowHeadersAndBody(t *testing.T) {
 	invalid(t, "value", func(c *Config) { c.Routes[0].Shadow.SetHeaders = map[string]string{"X-A": "1\r\nX-B: 2"} }, "line break")
 }
 
+func TestValidateRecording(t *testing.T) {
+	invalid(t, "dir", func(c *Config) { c.Recording.Dir = "" }, "recording:\ndir is required")
+}
+
 func TestValidateReportsEveryProblem(t *testing.T) {
 	invalid(t, "all", func(c *Config) {
 		c.Listen = ""

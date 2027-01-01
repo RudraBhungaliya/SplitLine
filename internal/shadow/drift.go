@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/RudraBhungaliya/SplitLine/internal/capture"
 	"github.com/RudraBhungaliya/SplitLine/pkg/api"
 )
 
@@ -21,11 +22,12 @@ const (
 )
 
 // compare checks the answer of a copy against the primary's.
-func (p *Pool) compare(j *job, w *response) {
+func (p *Pool) compare(j *job, w *capture.Response) {
 	if j.primary == nil {
 		return
 	}
-	result := j.route.Comparer.Compare(j.primary.forDiff(), w.forDiff())
+	limit := j.route.Rule.MaxBodyBytes
+	result := j.route.Comparer.Compare(forDiff(j.primary, limit), forDiff(w, limit))
 	if result.Match {
 		p.matched.Add(1)
 		return

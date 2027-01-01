@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/RudraBhungaliya/SplitLine/internal/cassette"
 	"github.com/RudraBhungaliya/SplitLine/internal/config"
 	"github.com/RudraBhungaliya/SplitLine/internal/shadow"
 )
@@ -15,7 +16,8 @@ import (
 type table struct {
 	cfg       *config.Config
 	upstreams map[string]*upstream
-	routes    []route // most specific first
+	routes    []route            // most specific first
+	recorder  *cassette.Recorder // nil while recording is off
 }
 
 type route struct {

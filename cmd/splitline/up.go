@@ -70,11 +70,15 @@ func up(ctx context.Context, path string) error {
 	handler := proxy.New(background, store.Current)
 	err = proxy.Serve(ctx, ln, handler, tlsConfig, cfg.Timeouts)
 	stopBackground()
-	handler.Wait()
+	handler.Close()
 	if s := handler.ShadowStats(); s != (shadow.Stats{}) {
 		slog.Info("shadow traffic totals", "sent", s.Sent, "failed", s.Failed, "dropped_queue_full", s.QueueFull,
 			"dropped_memory_full", s.MemoryFull, "skipped_too_large", s.TooLarge, "skipped_incomplete", s.Incomplete,
 			"matched", s.Matched, "drifted", s.Drifted)
+	}
+	if r := handler.Recorded(); r.Frames.Load()+r.Dropped.Load()+r.Skipped.Load() > 0 {
+		slog.Info("recording totals", "requests", r.Frames.Load(), "bytes", r.Bytes.Load(),
+			"dropped", r.Dropped.Load(), "skipped", r.Skipped.Load())
 	}
 	return err
 }

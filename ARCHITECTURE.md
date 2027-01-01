@@ -24,7 +24,8 @@ client ──▶ proxy ──▶ balancer / circuit ──▶ primary upstream
 | Load balancing, circuit breaker | `internal/balancer`, `internal/circuit` | Done |
 | Traffic shadowing | `internal/shadow` | Done |
 | Response diffing | `internal/diff` | Done |
-| Record and replay | `internal/cassette`, `internal/replay` | Phase 6 |
+| Recording | `internal/cassette` | Done |
+| Replay | `internal/replay` | Planned |
 | Metrics, terminal dashboard | `internal/metrics`, `internal/tui` | Phase 7 |
 
 The other CLI commands exist but exit with an error until their phase lands.
@@ -179,6 +180,33 @@ on two files.
 
 Live latency is measured up to the response headers. Gzip bodies are
 decompressed first; other encodings are compared without their body.
+
+## Recording
+
+With `recording.enabled: true`, a background goroutine writes requests and
+responses to `.slc` files. The format is described in
+[`internal/cassette/format.go`](internal/cassette/format.go). Recording can be
+switched by a reload, and a full or slow disk never affects traffic.
+
+| `recording` | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | Record while true |
+| `dir` | `captures` | Created if missing; files are readable only by their owner |
+| `sample_percent` | 100 | Share of requests to record |
+| `compress` | `true` | Use zstd |
+| `max_body_bytes` | 1 MiB | Skip larger requests; leave out larger response bodies |
+| `max_memory_bytes` | 64 MiB | Bodies waiting to be written |
+| `max_file_bytes` | 100 MiB | Start a new file when this is reached |
+| `max_files` | 10 | Stop recording when the last file is full; nothing is deleted |
+| `redact.headers` | common credentials | Replace these header values |
+| `redact.strip_headers` | none | Remove these headers |
+| `redact.query` | common credentials | Replace these URL parameters |
+| `redact.fields` | `password`, `secret` and tokens | Replace these paths in JSON and form bodies |
+
+Setting a `redact` list replaces its defaults. Redaction only finds what the
+rules name. It does not look inside HTML, XML or plain text, so treat recordings
+as private. A body that the rules cannot check, such as malformed JSON or a
+multipart upload, is left out.
 
 ## TLS
 

@@ -38,3 +38,7 @@ diff:
   unordered: [$.tags]
   latency:
     max_delta_ms: 200
+
+recording:
+  enabled: false # can be switched while SplitLine runs
+  dir: captures

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/RudraBhungaliya/SplitLine/internal/capture"
 	"github.com/RudraBhungaliya/SplitLine/internal/config"
 )
 
@@ -18,9 +19,7 @@ type Pool struct {
 	cfg   config.Shadowing
 	queue chan *job
 
-	buffers sync.Pool // of *bytes.Buffer
-
-	buffered atomic.Int64 // body bytes held by all copies
+	memory *capture.Memory
 
 	sent, failed, queueFull, memoryFull, tooLarge, incomplete atomic.Int64
 	matched, drifted                                          atomic.Int64
@@ -28,9 +27,6 @@ type Pool struct {
 	drift   drift
 	running sync.WaitGroup
 }
-
-// maxPooledBuffer keeps one large upload from pinning its memory in the pool.
-const maxPooledBuffer = 64 << 10
 
 // Stats counts what happened to the copies since the start.
 type Stats struct {
@@ -51,15 +47,14 @@ type Stats struct {
 type job struct {
 	route   *Route
 	req     *http.Request
-	body    *bytes.Buffer // nil without a body
-	primary *response     // nil if the primary response was not recorded completely
+	body    *bytes.Buffer     // nil without a body
+	primary *capture.Response // nil if the primary response was not recorded completely
 }
 
 // NewPool starts the workers, which run until ctx is done. Copies still queued
 // then are discarded.
 func NewPool(ctx context.Context, cfg config.Shadowing) *Pool {
-	p := &Pool{cfg: cfg, queue: make(chan *job, cfg.Queue)}
-	p.buffers.New = func() any { return new(bytes.Buffer) }
+	p := &Pool{cfg: cfg, queue: make(chan *job, cfg.Queue), memory: capture.NewMemory(cfg.MaxMemory)}
 	for range cfg.Workers {
 		p.running.Go(func() { p.work(ctx) })
 	}
@@ -83,38 +78,16 @@ func (p *Pool) Stats() Stats {
 		Matched: p.matched.Load(),
 		Drifted: p.drifted.Load(),
 
-		BufferedBytes: p.buffered.Load(),
-	}
-}
-
-// store appends data to b unless that exceeds the memory limit.
-func (p *Pool) store(b *bytes.Buffer, data []byte) bool {
-	if p.buffered.Add(int64(len(data))) > p.cfg.MaxMemory {
-		p.buffered.Add(-int64(len(data)))
-		return false
-	}
-	b.Write(data)
-	return true
-}
-
-// free returns a buffer that store filled. nil is allowed.
-func (p *Pool) free(b *bytes.Buffer) {
-	if b == nil {
-		return
-	}
-	p.buffered.Add(-int64(b.Len()))
-	if b.Cap() <= maxPooledBuffer {
-		b.Reset()
-		p.buffers.Put(b)
+		BufferedBytes: p.memory.Used(),
 	}
 }
 
 // release returns the memory of a finished or dropped job.
 func (p *Pool) release(j *job) {
-	p.free(j.body)
+	p.memory.Free(j.body)
 	j.body = nil
 	if j.primary != nil {
-		j.primary.release()
+		j.primary.Release()
 	}
 }
 
@@ -147,14 +120,14 @@ func (p *Pool) work(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case j := <-p.queue:
-			w := p.newResponse(j.route.Rule.MaxBodyBytes)
+			w := &response{Response: p.memory.Response(j.route.Rule.MaxBodyBytes)}
 			if p.send(ctx, j, w) {
-				p.compare(j, w)
+				p.compare(j, w.Response)
 				p.sent.Add(1)
 			} else {
 				p.failed.Add(1)
 			}
-			w.release()
+			w.Release()
 			p.release(j)
 		}
 	}
