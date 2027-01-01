@@ -9,12 +9,15 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Validate reports every problem in the configuration, not only the first.
 func (c *Config) Validate() error {
 	return errors.Join(
 		c.validateListen(),
+		c.validateTLS(),
+		c.Timeouts.validate(),
 		c.validateUpstreams(),
 		c.validateRoutes(),
 		c.Diff.validate(),
@@ -28,6 +31,30 @@ func (c *Config) validateListen() error {
 	}
 	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
 		return fmt.Errorf("listen: invalid port %q", port)
+	}
+	return nil
+}
+
+func (c *Config) validateTLS() error {
+	if c.TLS != nil && (c.TLS.CACert == "" || c.TLS.CAKey == "") {
+		return errors.New("tls: ca_cert and ca_key are both required")
+	}
+	return nil
+}
+
+func (t *Timeouts) validate() error {
+	return errors.Join(
+		validateTimeout("timeouts.read_header", t.ReadHeader),
+		validateTimeout("timeouts.connect", t.Connect),
+		validateTimeout("timeouts.response_header", t.ResponseHeader),
+		validateTimeout("timeouts.idle", t.Idle),
+		validateTimeout("timeouts.shutdown", t.Shutdown),
+	)
+}
+
+func validateTimeout(at string, d time.Duration) error {
+	if d <= 0 {
+		return fmt.Errorf("%s: %v must be positive", at, d)
 	}
 	return nil
 }
@@ -67,6 +94,10 @@ func validateTarget(target string) error {
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return fmt.Errorf("%q must be an absolute http or https URL", target)
 	}
+	if u.User != nil {
+		// Not echoed, because the URL holds a password.
+		return errors.New("credentials in a target URL are not supported")
+	}
 	return nil
 }
 
@@ -84,6 +115,14 @@ func (c *Config) validateRoutes() error {
 		at := fmt.Sprintf("routes[%d]", i)
 		if !strings.HasPrefix(r.PathPrefix, "/") {
 			errs = append(errs, fmt.Errorf("%s: path_prefix %q must start with /", at, r.PathPrefix))
+		}
+		if strings.ContainsAny(r.Host, ":/*") {
+			errs = append(errs, fmt.Errorf("%s: host %q must be a plain host name without scheme, port or wildcard", at, r.Host))
+		}
+		if r.Timeout != 0 {
+			if err := validateTimeout(at+".timeout", r.Timeout); err != nil {
+				errs = append(errs, err)
+			}
 		}
 		key := strings.ToLower(r.Host) + r.PathPrefix
 		if seen[key] {

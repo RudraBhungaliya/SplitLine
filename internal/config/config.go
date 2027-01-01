@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -15,9 +16,36 @@ import (
 // request handlers share it across goroutines.
 type Config struct {
 	Listen    string     `yaml:"listen"`
+	TLS       *TLS       `yaml:"tls"` // nil serves plain HTTP
+	Timeouts  Timeouts   `yaml:"timeouts"`
 	Upstreams []Upstream `yaml:"upstreams"`
 	Routes    []Route    `yaml:"routes"`
 	Diff      Diff       `yaml:"diff"`
+}
+
+// TLS terminates HTTPS with certificates issued on demand by a local CA, which
+// "splitline ca init" creates.
+type TLS struct {
+	CACert string `yaml:"ca_cert"` // PEM file
+	CAKey  string `yaml:"ca_key"`  // PEM file
+}
+
+// Timeouts bounds each stage of a connection. Omitted fields keep the defaults
+// from defaultTimeouts.
+type Timeouts struct {
+	ReadHeader     time.Duration `yaml:"read_header"`     // client sends its request headers
+	Connect        time.Duration `yaml:"connect"`         // dial an upstream, and again for its TLS handshake
+	ResponseHeader time.Duration `yaml:"response_header"` // upstream starts to respond
+	Idle           time.Duration `yaml:"idle"`            // unused keep-alive connections, both sides
+	Shutdown       time.Duration `yaml:"shutdown"`        // in-flight requests finish after a stop signal
+}
+
+var defaultTimeouts = Timeouts{
+	ReadHeader:     10 * time.Second,
+	Connect:        5 * time.Second,
+	ResponseHeader: 30 * time.Second,
+	Idle:           90 * time.Second,
+	Shutdown:       15 * time.Second,
 }
 
 // Upstream is a named group of interchangeable backend servers.
@@ -28,10 +56,13 @@ type Upstream struct {
 
 // Route sends requests matching Host and PathPrefix to an upstream.
 type Route struct {
-	Host       string  `yaml:"host"` // empty matches every host
-	PathPrefix string  `yaml:"path_prefix"`
-	Upstream   string  `yaml:"upstream"`
-	Shadow     *Shadow `yaml:"shadow"` // nil disables shadowing
+	Host       string `yaml:"host"` // empty matches every host
+	PathPrefix string `yaml:"path_prefix"`
+	Upstream   string `yaml:"upstream"`
+	// Timeout bounds the whole exchange, including both bodies, so leave it
+	// unset for long-lived streams and WebSockets. Zero means no limit.
+	Timeout time.Duration `yaml:"timeout"`
+	Shadow  *Shadow       `yaml:"shadow"` // nil disables shadowing
 }
 
 // Shadow copies a sample of a route's requests to a second upstream.
@@ -69,7 +100,7 @@ func parse(data []byte) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true) // a misspelled key must fail, not be silently ignored
 
-	var cfg Config
+	cfg := Config{Timeouts: defaultTimeouts}
 	if err := dec.Decode(&cfg); errors.Is(err, io.EOF) {
 		return nil, errors.New("configuration is empty")
 	} else if err != nil {

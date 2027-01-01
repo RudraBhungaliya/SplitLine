@@ -15,28 +15,6 @@ func notImplemented(phase int) func(*cobra.Command, []string) error {
 	}
 }
 
-func newUpCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "up",
-		Short: "Start the proxy (not implemented yet)",
-		Args:  cobra.NoArgs,
-		RunE:  notImplemented(2),
-	}
-	cmd.Flags().StringP("config", "c", defaultConfigPath, "configuration file")
-	return cmd
-}
-
-func newCACmd() *cobra.Command {
-	ca := &cobra.Command{Use: "ca", Short: "Manage the local certificate authority"}
-	ca.AddCommand(&cobra.Command{
-		Use:   "init",
-		Short: "Generate a local root CA (not implemented yet)",
-		Args:  cobra.NoArgs,
-		RunE:  notImplemented(2),
-	})
-	return ca
-}
-
 func newDiffCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "diff",

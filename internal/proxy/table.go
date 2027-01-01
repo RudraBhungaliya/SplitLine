@@ -1,0 +1,63 @@
+package proxy
+
+import (
+	"cmp"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/RudraBhungaliya/SplitLine/internal/config"
+)
+
+// table is the routing table compiled from one configuration.
+type table struct {
+	cfg    *config.Config
+	routes []route // most specific first
+}
+
+type route struct {
+	host     string // empty matches every host
+	prefix   string
+	timeout  time.Duration // zero means no limit
+	upstream http.Handler
+}
+
+func newTable(cfg *config.Config, newUpstream func(config.Upstream) http.Handler) *table {
+	upstreams := make(map[string]http.Handler)
+	for _, u := range cfg.Upstreams {
+		upstreams[u.Name] = newUpstream(u)
+	}
+	t := &table{cfg: cfg}
+	for _, r := range cfg.Routes {
+		t.routes = append(t.routes, route{r.Host, r.PathPrefix, r.Timeout, upstreams[r.Upstream]})
+	}
+	// A route for a specific host beats any-host routes; then the longest
+	// prefix wins. File order does not matter.
+	slices.SortFunc(t.routes, func(a, b route) int {
+		if (a.host == "") != (b.host == "") {
+			return cmp.Compare(len(b.host), len(a.host))
+		}
+		return cmp.Compare(len(b.prefix), len(a.prefix))
+	})
+	return t
+}
+
+// match returns the route for a request, or nil. hostport is the Host header.
+func (t *table) match(hostport, path string) *route {
+	host := (&url.URL{Host: hostport}).Hostname()
+	for i := range t.routes {
+		r := &t.routes[i]
+		if (r.host == "" || strings.EqualFold(r.host, host)) && hasPathPrefix(path, r.prefix) {
+			return r
+		}
+	}
+	return nil
+}
+
+// hasPathPrefix matches whole segments: /api covers /api and /api/x, not /apix.
+func hasPathPrefix(path, prefix string) bool {
+	return strings.HasPrefix(path, prefix) &&
+		(len(path) == len(prefix) || strings.HasSuffix(prefix, "/") || path[len(prefix)] == '/')
+}

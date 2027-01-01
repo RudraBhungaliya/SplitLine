@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const sample = "../../testdata/splitline.yaml"
@@ -50,5 +51,27 @@ func TestLoadErrors(t *testing.T) {
 func TestLoadMissingFile(t *testing.T) {
 	if _, err := Load(filepath.Join(t.TempDir(), "absent.yaml")); !os.IsNotExist(err) {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestTimeoutDefaults(t *testing.T) {
+	for name, tc := range map[string]struct {
+		yaml    string
+		connect time.Duration
+	}{
+		"omitted":    {"", defaultTimeouts.Connect},
+		"empty":      {"timeouts:\n", defaultTimeouts.Connect},
+		"overridden": {"timeouts: {connect: 250ms}\n", 250 * time.Millisecond},
+	} {
+		cfg, err := parse([]byte(yamlListening("8001") + tc.yaml))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		want := defaultTimeouts
+		want.Connect = tc.connect
+		if cfg.Timeouts != want {
+			t.Errorf("%s: got %+v, want %+v", name, cfg.Timeouts, want)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 )
 
 // invalid loads the sample, breaks it with mutate and expects every want
@@ -45,12 +46,22 @@ func TestValidateListen(t *testing.T) {
 	}
 }
 
+func TestValidateTLS(t *testing.T) {
+	invalid(t, "no key", func(c *Config) { c.TLS = &TLS{CACert: "ca.pem"} }, "tls: ")
+	invalid(t, "no cert", func(c *Config) { c.TLS = &TLS{CAKey: "ca.key"} }, "tls: ")
+}
+
+func TestValidateTimeouts(t *testing.T) {
+	invalid(t, "zero", func(c *Config) { c.Timeouts.Idle = 0 }, "timeouts.idle: ")
+	invalid(t, "negative", func(c *Config) { c.Timeouts.Connect = -time.Second }, "timeouts.connect: ")
+}
+
 func TestValidateUpstreams(t *testing.T) {
 	invalid(t, "none", func(c *Config) { c.Upstreams = nil }, "upstreams: at least one")
 	invalid(t, "no name", func(c *Config) { c.Upstreams[0].Name = "" }, "upstreams[0]: name is required")
 	invalid(t, "duplicate", func(c *Config) { c.Upstreams[1].Name = "production" }, `upstreams[1]: duplicate name "production"`)
 	invalid(t, "no targets", func(c *Config) { c.Upstreams[0].Targets = nil }, "upstreams[0]: at least one target")
-	for _, target := range []string{"", "127.0.0.1:80", "localhost:80", "ftp://host", "http://", "http://:80", "http://a b"} {
+	for _, target := range []string{"", "127.0.0.1:80", "localhost:80", "ftp://host", "http://", "http://:80", "http://a b", "http://user:pw@host"} {
 		invalid(t, "target "+target, func(c *Config) { c.Upstreams[0].Targets[1] = target }, "upstreams[0].targets[1]: ")
 	}
 }
@@ -63,6 +74,15 @@ func TestValidateRoutes(t *testing.T) {
 		c.Routes[0].Host, c.Routes[1].Host = "Example.com", "example.com"
 		c.Routes[1].PathPrefix = c.Routes[0].PathPrefix
 	}, "routes[1]: duplicate")
+}
+
+func TestValidateRouteHostAndTimeout(t *testing.T) {
+	for _, host := range []string{"example.com:80", "http://example.com", "*.example.com"} {
+		invalid(t, host, func(c *Config) { c.Routes[0].Host = host }, "routes[0]: host")
+	}
+	for _, d := range []time.Duration{-time.Second, -1} {
+		invalid(t, d.String(), func(c *Config) { c.Routes[0].Timeout = d }, "routes[0].timeout: ")
+	}
 }
 
 func TestValidateShadow(t *testing.T) {
