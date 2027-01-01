@@ -26,13 +26,17 @@ type Response struct {
 	Body   []byte
 }
 
-// Comparer compares responses. The zero value reports every difference. It is
-// safe for concurrent use.
-type Comparer struct{}
+// Comparer compares responses, leaving out what its rules expect. The zero value
+// reports every difference. It is safe for concurrent use.
+type Comparer struct {
+	ignore    []pattern
+	unordered []pattern
+	masks     []*regexp.Regexp
+}
 
 // Compare reports how shadow deviates from primary.
 func (c *Comparer) Compare(primary, shadow Response) api.DiffResult {
-	r := &run{result: api.DiffResult{Differences: []api.Difference{}}}
+	r := &run{Comparer: c, result: api.DiffResult{Differences: []api.Difference{}}}
 	if primary.Status != shadow.Status {
 		r.add(api.Difference{Part: api.PartStatus, Kind: api.KindChanged, Primary: primary.Status, Shadow: shadow.Status})
 	}
@@ -43,6 +47,7 @@ func (c *Comparer) Compare(primary, shadow Response) api.DiffResult {
 
 // run is the state of one comparison.
 type run struct {
+	*Comparer
 	result api.DiffResult
 }
 
@@ -67,9 +72,11 @@ func (r *run) compareBodies(primary, shadow []byte) {
 	s, sErr := parseJSON(shadow)
 	switch {
 	case pErr == nil && sErr == nil:
-		r.compareValues(nil, p, s)
+		r.compareOptional(nil, p, s, true, true)
 	case pErr != nil && sErr != nil:
-		r.addBody(nil, api.KindChanged, excerpt(primary), excerpt(shadow))
+		if r.mask(string(primary)) != r.mask(string(shadow)) {
+			r.addBody(nil, api.KindChanged, excerpt(primary), excerpt(shadow))
+		}
 	default: // only one side is JSON
 		r.addBody(nil, api.KindType, excerpt(primary), excerpt(shadow))
 	}
@@ -84,13 +91,13 @@ func (r *run) compareValues(path []string, primary, shadow any) {
 	case map[string]any:
 		r.compareObjects(path, p, shadow.(map[string]any))
 	case []any:
-		r.compareArrays(path, p, shadow.([]any))
-	case json.Number:
-		if canonicalNumber(p) != canonicalNumber(shadow.(json.Number)) {
-			r.addBody(path, api.KindChanged, primary, shadow)
+		if matchAny(r.unordered, path) {
+			r.compareUnordered(path, p, shadow.([]any))
+		} else {
+			r.compareArrays(path, p, shadow.([]any))
 		}
-	default: // string, bool or nil
-		if primary != shadow {
+	default:
+		if r.scalar(primary) != r.scalar(shadow) {
 			r.addBody(path, api.KindChanged, primary, shadow)
 		}
 	}
@@ -124,8 +131,87 @@ func (r *run) compareArrays(path []string, primary, shadow []any) {
 	}
 }
 
+// compareUnordered pairs equal elements first. What remains is paired in order,
+// so that one changed element is reported as a change inside it.
+func (r *run) compareUnordered(path []string, primary, shadow []any) {
+	byForm := make(map[string][]int) // indexes of unpaired shadow elements
+	for i, s := range shadow {
+		form := r.canonical(child(path, strconv.Itoa(i)), s)
+		byForm[form] = append(byForm[form], i)
+	}
+	var left []int
+	for i, p := range primary {
+		form := r.canonical(child(path, strconv.Itoa(i)), p)
+		if same := byForm[form]; len(same) > 0 {
+			byForm[form] = same[1:]
+		} else {
+			left = append(left, i)
+		}
+	}
+	var right []int
+	for _, indexes := range byForm {
+		right = append(right, indexes...)
+	}
+	slices.Sort(right)
+	for n := range max(len(left), len(right)) {
+		switch {
+		case n >= len(right):
+			r.compareOptional(child(path, strconv.Itoa(left[n])), primary[left[n]], nil, true, false)
+		case n >= len(left):
+			r.compareOptional(child(path, strconv.Itoa(right[n])), nil, shadow[right[n]], false, true)
+		default:
+			r.compareOptional(child(path, strconv.Itoa(left[n])), primary[left[n]], shadow[right[n]], true, true)
+		}
+	}
+}
+
+// canonical renders v so that two values have the same form exactly when
+// comparing them finds no difference.
+func (c *Comparer) canonical(path []string, v any) string {
+	switch v := v.(type) {
+	case map[string]any:
+		var b strings.Builder
+		b.WriteByte('{')
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			if at := child(path, k); !matchAny(c.ignore, at) {
+				b.WriteString(strconv.Quote(k) + ":" + c.canonical(at, v[k]) + ",")
+			}
+		}
+		return b.String() + "}"
+	case []any:
+		var items []string
+		for i, item := range v {
+			if at := child(path, strconv.Itoa(i)); !matchAny(c.ignore, at) {
+				items = append(items, c.canonical(at, item))
+			}
+		}
+		if matchAny(c.unordered, path) {
+			slices.Sort(items)
+		}
+		return "[" + strings.Join(items, ",") + "]"
+	}
+	return c.scalar(v)
+}
+
+// scalar renders a string, number, boolean or null after masking.
+func (c *Comparer) scalar(v any) string {
+	switch v := v.(type) {
+	case string:
+		return strconv.Quote(c.mask(v))
+	case json.Number:
+		if masked := c.mask(string(v)); masked != string(v) {
+			return "number " + masked
+		}
+		return canonicalNumber(v)
+	case bool:
+		return strconv.FormatBool(v)
+	}
+	return "null"
+}
+
 func (r *run) compareOptional(path []string, primary, shadow any, inPrimary, inShadow bool) {
 	switch {
+	case matchAny(r.ignore, path):
 	case !inShadow:
 		r.addBody(path, api.KindMissing, primary, nil)
 	case !inPrimary:
