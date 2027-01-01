@@ -41,6 +41,8 @@ func TestDefaultsKeepSecretsOffDisk(t *testing.T) {
 		"referer":        {Header: header("Referer", "https://x/?token="+secret+"#top")},
 		"json":           {Header: header("Content-Type", jsonType), Body: []byte(`{"user":{"password":"` + secret + `"}}`)},
 		"json array":     {Body: []byte(`[{"password":{"old":"` + secret + `"}}]`)},
+		"json case":      {Body: []byte(`{"Password":"` + secret + `"}`)},
+		"form case":      {Header: header("Content-Type", "application/x-www-form-urlencoded"), Body: []byte("PASSWORD=" + secret)},
 		"form":           {Header: header("Content-Type", "application/x-www-form-urlencoded; charset=utf-8"), Body: []byte("user=a&password=" + secret)},
 		"gzip":           {Header: header("Content-Encoding", "gzip"), Body: []byte(gzipBytes(`{"password":"` + secret + `"}`))},
 		"malformed json": {Header: header("Content-Type", jsonType), Body: []byte(`{"password":"` + secret)},

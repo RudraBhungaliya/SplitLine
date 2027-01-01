@@ -56,7 +56,7 @@ func (r Redact) Compile() (*Sanitizer, error) {
 	s := &Sanitizer{headers: set(r.Headers), strip: set(r.StripHeaders), query: set(r.Query)}
 	var errs []error
 	for i, source := range r.Fields {
-		p, err := jsonpath.Parse(source)
+		p, err := jsonpath.Parse(strings.ToLower(source))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("fields[%d]: path %q: %w", i, source, err))
 		}
@@ -150,7 +150,7 @@ func (s *Sanitizer) cleanBody(h http.Header, body []byte) ([]byte, bool) {
 		return nil, false
 	case strings.HasPrefix(contentType, "application/x-www-form-urlencoded"):
 		return []byte(cleanPairs(string(body), func(key string) bool {
-			return jsonpath.MatchAny(s.fields, []string{key})
+			return jsonpath.MatchAny(s.fields, []string{strings.ToLower(key)})
 		})), true
 	}
 	return body, true
@@ -161,7 +161,7 @@ func (s *Sanitizer) cleanValue(path []string, v any) (cleaned any, changed bool)
 		return Redacted, true
 	}
 	child := func(key string, value any) any {
-		value, c := s.cleanValue(append(path[:len(path):len(path)], key), value)
+		value, c := s.cleanValue(append(path[:len(path):len(path)], strings.ToLower(key)), value)
 		changed = changed || c
 		return value
 	}
