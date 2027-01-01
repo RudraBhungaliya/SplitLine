@@ -51,12 +51,24 @@ func (p *Pool) Stats() Stats {
 	return Stats{Sent: p.sent.Load(), Failed: p.failed.Load(), QueueFull: p.queueFull.Load()}
 }
 
-// submit queues j, or drops it if the queue is full. It never blocks.
+// submit queues j. If the queue is full, it drops either j or the oldest queued
+// copy. It never blocks.
 func (p *Pool) submit(j *job) {
-	select {
-	case p.queue <- j:
-	default:
-		p.queueFull.Add(1)
+	for {
+		select {
+		case p.queue <- j:
+			return
+		default:
+		}
+		if p.cfg.Drop == config.DropNewest {
+			p.queueFull.Add(1)
+			return
+		}
+		select {
+		case <-p.queue:
+			p.queueFull.Add(1)
+		default: // a worker just made room
+		}
 	}
 }
 

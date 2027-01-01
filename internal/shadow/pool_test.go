@@ -54,8 +54,16 @@ func TestWorkerSendsTheCopy(t *testing.T) {
 	})
 }
 
-func TestFullQueueDropsTheNewest(t *testing.T) {
-	inBubble(t, limits, func(t *testing.T, p *Pool) {
+func TestFullQueue(t *testing.T) {
+	for drop, want := range map[string]string{config.DropNewest: "/1/2/3", config.DropOldest: "/1/4/5"} {
+		t.Run(drop, func(t *testing.T) { testFullQueue(t, drop, want) })
+	}
+}
+
+func testFullQueue(t *testing.T, drop, want string) {
+	cfg := limits
+	cfg.Drop = drop
+	inBubble(t, cfg, func(t *testing.T, p *Pool) {
 		var served []string
 		target := func(_ http.ResponseWriter, r *http.Request) {
 			time.Sleep(time.Millisecond)
@@ -67,8 +75,8 @@ func TestFullQueueDropsTheNewest(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 		expectStats(t, p, Stats{Sent: 3, QueueFull: 2})
-		if got := strings.Join(served, ""); got != "/1/2/3" {
-			t.Errorf("served %s", got)
+		if got := strings.Join(served, ""); got != want {
+			t.Errorf("served %s, want %s", got, want)
 		}
 	})
 }
