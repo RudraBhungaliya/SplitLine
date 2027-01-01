@@ -107,3 +107,38 @@ func TestMemoryIsBounded(t *testing.T) {
 		expectStats(t, p, Stats{Sent: 2, MemoryFull: 1}) // all memory is returned
 	})
 }
+
+func TestSelection(t *testing.T) {
+	canary := &config.Shadow{SamplePercent: 100, MatchHeaders: map[string]string{"x-canary": "yes"}}
+	for _, tc := range []struct {
+		name   string
+		rule   *config.Shadow
+		header http.Header
+		want   bool
+	}{
+		{"everything", everything, nil, true},
+		{"upgrade", everything, http.Header{"Upgrade": {"websocket"}}, false},
+		{"header missing", canary, nil, false},
+		{"header differs", canary, http.Header{"X-Canary": {"no"}}, false},
+		{"header matches", canary, http.Header{"X-Canary": {"no", "yes"}}, true},
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header = tc.header
+		if got := selected(r, tc.rule); got != tc.want {
+			t.Errorf("%s: got %v", tc.name, got)
+		}
+	}
+}
+
+func TestSampling(t *testing.T) {
+	r := httptest.NewRequest("GET", "/", nil)
+	hits := 0
+	for range 100_000 {
+		if selected(r, &config.Shadow{SamplePercent: 25}) {
+			hits++
+		}
+	}
+	if hits < 24_000 || hits > 26_000 { // over 7 standard deviations
+		t.Errorf("selected %d of 100000 at 25%%", hits)
+	}
+}

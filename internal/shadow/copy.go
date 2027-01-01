@@ -3,7 +3,9 @@ package shadow
 import (
 	"bytes"
 	"io"
+	"math/rand/v2"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/RudraBhungaliya/SplitLine/internal/config"
@@ -19,10 +21,26 @@ type Copy struct {
 	complete bool       // the whole body was seen
 }
 
-// Tee prepares a copy of r for target. It replaces r.Body, so that reading the
+// selected reports whether rule applies to r, taking its random sample.
+func selected(r *http.Request, rule *config.Shadow) bool {
+	if r.Header.Get("Upgrade") != "" {
+		return false // a WebSocket is a conversation, which a copy cannot hold
+	}
+	for name, value := range rule.MatchHeaders {
+		if !slices.Contains(r.Header.Values(name), value) {
+			return false
+		}
+	}
+	return rand.Float64()*100 < rule.SamplePercent
+}
+
+// Tee prepares a copy of r for target, if rule selects it. It replaces r.Body, so that reading the
 // body also records it. Call Submit when the primary is done with r. The result
-// is nil, which Submit accepts, if the request cannot be copied.
+// is nil, which Submit accepts, if the request is not copied.
 func (p *Pool) Tee(r *http.Request, rule *config.Shadow, target http.Handler) *Copy {
+	if !selected(r, rule) {
+		return nil
+	}
 	if r.ContentLength > rule.MaxBodyBytes {
 		p.tooLarge.Add(1)
 		return nil
