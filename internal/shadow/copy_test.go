@@ -142,3 +142,21 @@ func TestSampling(t *testing.T) {
 		t.Errorf("selected %d of 100000 at 25%%", hits)
 	}
 }
+
+func TestSetHeadersOnlyOnTheCopy(t *testing.T) {
+	inBubble(t, limits, func(t *testing.T, p *Pool) {
+		rule := *everything
+		rule.SetHeaders = map[string]string{"x-shadow": "1", "X-Env": "staging"}
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("X-Env", "production")
+		p.Tee(r, &rule, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("X-Shadow") != "1" || r.Header.Get("X-Env") != "staging" {
+				t.Errorf("copy has %v", r.Header)
+			}
+		})).Submit()
+		expectStats(t, p, Stats{Sent: 1})
+		if len(r.Header) != 1 || r.Header.Get("X-Env") != "production" {
+			t.Errorf("original has %v", r.Header)
+		}
+	})
+}

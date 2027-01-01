@@ -45,7 +45,8 @@ type Stats struct {
 type job struct {
 	target http.Handler
 	req    *http.Request
-	body   *bytes.Buffer // nil without a body
+	set    map[string]string // headers that only the copy gets
+	body   *bytes.Buffer     // nil without a body
 }
 
 // NewPool starts the workers, which run until ctx is done. Copies still queued
@@ -138,6 +139,13 @@ func (p *Pool) send(ctx context.Context, j *job) (ok bool) {
 		body := &sharedBody{data: bytes.NewReader(j.body.Bytes())}
 		defer body.Close()
 		req.Body, req.ContentLength = body, int64(j.body.Len())
+	}
+
+	if len(j.set) > 0 {
+		req.Header = req.Header.Clone() // the original belongs to the primary
+		for name, value := range j.set {
+			req.Header.Set(name, value)
+		}
 	}
 
 	w := &response{header: make(http.Header)}

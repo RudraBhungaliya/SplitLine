@@ -47,6 +47,7 @@ func (p *Pool) Tee(r *http.Request, rule *config.Shadow, target http.Handler) *C
 	}
 	c := &Copy{pool: p, limit: rule.MaxBodyBytes, job: &job{
 		target: target,
+		set:    rule.SetHeaders,
 		// Only what the copy needs: r itself would keep its connection's
 		// buffers alive while queued.
 		req: &http.Request{
