@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"time"
@@ -14,7 +15,7 @@ import (
 
 func newUpstream(u config.Upstream, transport http.RoundTripper) http.Handler {
 	return &httputil.ReverseProxy{
-		Transport:    &balancedTransport{base: transport, balancer: balancer.New(u)},
+		Transport:    &balancedTransport{base: transport, balancer: balancer.New(u), retries: u.Retries},
 		ErrorHandler: handleError,
 		BufferPool:   copyBuffers,
 		Rewrite: func(r *httputil.ProxyRequest) {
@@ -31,6 +32,7 @@ func newUpstream(u config.Upstream, transport http.RoundTripper) http.Handler {
 type balancedTransport struct {
 	base     http.RoundTripper
 	balancer *balancer.Balancer
+	retries  int
 }
 
 func (t *balancedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -38,7 +40,37 @@ func (t *balancedTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	if err != nil {
 		return nil, err
 	}
-	return t.attempt(req, target)
+	var tried []*balancer.Target
+	for {
+		res, err := t.attempt(req, target)
+		if len(tried) == t.retries || !failed(res, err) || !retryable(req) {
+			return res, err
+		}
+		tried = append(tried, target)
+		next, pickErr := t.balancer.Pick(tried)
+		if pickErr != nil {
+			return res, err // the first failure says more than "no target"
+		}
+		if res != nil {
+			res.Body.Close()
+		}
+		slog.Warn("retrying on another target", "method", req.Method, "path", req.URL.Path,
+			"failed", target.URL.Host, "next", next.URL.Host)
+		target = next
+	}
+}
+
+// retryable reports whether sending req twice is safe and possible. A body can
+// be read only once, and the first attempt may have consumed it.
+func retryable(req *http.Request) bool {
+	if req.Context().Err() != nil || (req.Body != nil && req.Body != http.NoBody) {
+		return false
+	}
+	switch req.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace, http.MethodPut, http.MethodDelete:
+		return true
+	}
+	return false
 }
 
 func (t *balancedTransport) attempt(req *http.Request, target *balancer.Target) (*http.Response, error) {

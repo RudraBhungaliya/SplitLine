@@ -60,6 +60,10 @@ type Upstream struct {
 	Targets []string `yaml:"targets"`
 	Balance string   `yaml:"balance"`
 
+	// Retries is how many other targets to try after a failure. Only
+	// idempotent requests without a body are retried.
+	Retries int `yaml:"retries"`
+
 	CircuitBreaker *CircuitBreaker `yaml:"circuit_breaker"` // nil disables it
 }
 

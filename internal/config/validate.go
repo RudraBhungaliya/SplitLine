@@ -85,6 +85,9 @@ func (c *Config) validateUpstreams() error {
 		if u.Balance != "" && u.Balance != RoundRobin && u.Balance != EWMA {
 			errs = append(errs, fmt.Errorf("%s: balance %q must be %s or %s", at, u.Balance, RoundRobin, EWMA))
 		}
+		if u.Retries < 0 || (u.Retries > 0 && u.Retries >= len(u.Targets)) {
+			errs = append(errs, fmt.Errorf("%s: retries %d must be below the number of targets, because each retry uses another one", at, u.Retries))
+		}
 		if cb := u.CircuitBreaker; cb != nil {
 			if cb.Failures < 1 {
 				errs = append(errs, fmt.Errorf("%s.circuit_breaker: failures must be at least 1", at))

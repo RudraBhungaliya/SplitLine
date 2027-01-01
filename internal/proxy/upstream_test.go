@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -77,5 +78,55 @@ func TestClientDisconnectIsNotAFailure(t *testing.T) {
 	<-finished
 	if got := status(t, "GET", proxy.URL, nil); got != http.StatusOK {
 		t.Errorf("circuit opened because a client hung up: got %d", got)
+	}
+}
+
+func TestRetries(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, body string
+		retries            int
+		want               int
+		badHits            int64
+	}{
+		{"GET", "GET", "", 1, 200, 1},
+		{"DELETE", "DELETE", "", 1, 200, 1},
+		{"retries off", "GET", "", 0, 503, 1},
+		{"POST may have taken effect", "POST", "", 1, 503, 1},
+		{"body was consumed", "PUT", "data", 1, 503, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad, good := &counter{status: 503}, &counter{status: 200}
+			cfg := testConfig(serve(t, bad).URL, serve(t, good).URL)
+			cfg.Upstreams[0].Retries = tc.retries
+			proxy := serve(t, New(fixed(cfg)))
+			if got := status(t, tc.method, proxy.URL, strings.NewReader(tc.body)); got != tc.want {
+				t.Errorf("got %d, want %d", got, tc.want)
+			}
+			if got := bad.hits.Load(); got != tc.badHits {
+				t.Errorf("failing target got %d requests, want %d", got, tc.badHits)
+			}
+		})
+	}
+}
+
+func TestRetryAfterConnectionError(t *testing.T) {
+	dead := serve(t, http.NotFoundHandler())
+	dead.Close()
+	cfg := testConfig(dead.URL, serve(t, &counter{status: 200}).URL)
+	cfg.Upstreams[0].Retries = 1
+	if got := status(t, "GET", serve(t, New(fixed(cfg))).URL, nil); got != 200 {
+		t.Errorf("got %d", got)
+	}
+}
+
+func TestExhaustedRetriesReturnTheLastAnswer(t *testing.T) {
+	a, b := &counter{status: 503}, &counter{status: 502}
+	cfg := testConfig(serve(t, a).URL, serve(t, b).URL)
+	cfg.Upstreams[0].Retries = 1
+	if got := status(t, "GET", serve(t, New(fixed(cfg))).URL, nil); got != 502 {
+		t.Errorf("got %d", got)
+	}
+	if a.hits.Load() != 1 || b.hits.Load() != 1 {
+		t.Errorf("hits: %d and %d, want 1 and 1", a.hits.Load(), b.hits.Load())
 	}
 }
