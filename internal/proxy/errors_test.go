@@ -10,7 +10,7 @@ import (
 func TestUpstreamDown(t *testing.T) {
 	dead := serve(t, http.NotFoundHandler())
 	dead.Close()
-	proxy := serve(t, New(testConfig(dead.URL)))
+	proxy := serve(t, New(fixed(testConfig(dead.URL))))
 	if res, _ := do(t, newRequest(t, "GET", proxy.URL, nil)); res.StatusCode != http.StatusBadGateway {
 		t.Errorf("got %d", res.StatusCode)
 	}
@@ -22,7 +22,7 @@ func hang(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
 func TestResponseHeaderTimeout(t *testing.T) {
 	cfg := testConfig(serve(t, http.HandlerFunc(hang)).URL)
 	cfg.Timeouts.ResponseHeader = 50 * time.Millisecond
-	proxy := serve(t, New(cfg))
+	proxy := serve(t, New(fixed(cfg)))
 	if res, _ := do(t, newRequest(t, "GET", proxy.URL, nil)); res.StatusCode != http.StatusGatewayTimeout {
 		t.Errorf("got %d", res.StatusCode)
 	}
@@ -31,7 +31,7 @@ func TestResponseHeaderTimeout(t *testing.T) {
 func TestRouteTimeout(t *testing.T) {
 	cfg := testConfig(serve(t, http.HandlerFunc(hang)).URL)
 	cfg.Routes[0].Timeout = 50 * time.Millisecond
-	proxy := serve(t, New(cfg))
+	proxy := serve(t, New(fixed(cfg)))
 	if res, _ := do(t, newRequest(t, "GET", proxy.URL, nil)); res.StatusCode != http.StatusGatewayTimeout {
 		t.Errorf("got %d", res.StatusCode)
 	}
@@ -46,7 +46,7 @@ func TestRouteTimeoutDuringBodyAbortsTheResponse(t *testing.T) {
 		<-r.Context().Done()
 	})).URL)
 	cfg.Routes[0].Timeout = 200 * time.Millisecond
-	proxy := serve(t, New(cfg))
+	proxy := serve(t, New(fixed(cfg)))
 	res, err := http.DefaultClient.Do(newRequest(t, "GET", proxy.URL, nil))
 	if err != nil {
 		t.Fatal(err)

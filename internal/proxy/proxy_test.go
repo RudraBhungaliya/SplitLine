@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +25,11 @@ func testConfig(targets ...string) *config.Config {
 	}
 }
 
+// fixed adapts a configuration that never changes to New.
+func fixed(cfg *config.Config) func() *config.Config {
+	return func() *config.Config { return cfg }
+}
+
 func serve(t *testing.T, h http.Handler) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(h)
@@ -33,7 +40,7 @@ func serve(t *testing.T, h http.Handler) *httptest.Server {
 // startProxy starts an upstream running backend and a proxy in front of it.
 func startProxy(t *testing.T, backend http.HandlerFunc) *httptest.Server {
 	t.Helper()
-	return serve(t, New(testConfig(serve(t, backend).URL)))
+	return serve(t, New(fixed(testConfig(serve(t, backend).URL))))
 }
 
 func do(t *testing.T, req *http.Request) (*http.Response, string) {
@@ -96,7 +103,7 @@ func TestTargetsTakeTurns(t *testing.T) {
 			io.WriteString(w, name)
 		})).URL)
 	}
-	proxy := serve(t, New(testConfig(targets...)))
+	proxy := serve(t, New(fixed(testConfig(targets...))))
 	var got string
 	for range 4 {
 		_, body := do(t, newRequest(t, "GET", proxy.URL, nil))
@@ -110,7 +117,7 @@ func TestTargetsTakeTurns(t *testing.T) {
 func TestRejectedRequests(t *testing.T) {
 	cfg := testConfig("http://127.0.0.1:1")
 	cfg.Routes[0].PathPrefix = "/api"
-	h := New(cfg)
+	h := New(fixed(cfg))
 	for _, tc := range []struct {
 		method, path string
 		want         int
@@ -135,4 +142,49 @@ func TestConnectionsAreReused(t *testing.T) {
 	if len(remotes) != 1 {
 		t.Errorf("10 requests used %d upstream connections", len(remotes))
 	}
+}
+
+func TestReloadUnderLoad(t *testing.T) {
+	upstream := func(name string) string {
+		return serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, name) })).URL
+	}
+	var live atomic.Pointer[config.Config]
+	before, after := testConfig(upstream("before")), testConfig(upstream("after"))
+	live.Store(before)
+	proxy := serve(t, New(live.Load))
+
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-done:
+					return
+				default:
+				}
+				res, err := http.Get(proxy.URL)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				body, _ := io.ReadAll(res.Body)
+				res.Body.Close()
+				if s := string(body); s != "before" && s != "after" {
+					t.Errorf("got %d %q", res.StatusCode, s)
+				}
+			}
+		})
+	}
+	for range 20 {
+		for cfg, want := range map[*config.Config]string{before: "before", after: "after"} {
+			live.Store(cfg)
+			// The change must hold for every request that starts after it.
+			if _, body := do(t, newRequest(t, "GET", proxy.URL, nil)); body != want {
+				t.Errorf("got %q, want %q", body, want)
+			}
+		}
+	}
+	close(done)
+	wg.Wait()
 }

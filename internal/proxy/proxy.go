@@ -20,15 +20,31 @@ const maxIdlePerTarget = 256
 
 // Handler is the reverse proxy. It is safe for concurrent use.
 type Handler struct {
-	table *table
+	current   func() *config.Config
+	transport *http.Transport
+	table     atomic.Pointer[table]
 }
 
-// New returns a proxy for cfg, which must be valid.
-func New(cfg *config.Config) *Handler {
-	transport := newTransport(cfg.Timeouts)
-	return &Handler{table: newTable(cfg, func(u config.Upstream) http.Handler {
-		return newUpstream(u, transport)
-	})}
+// New returns a proxy that follows the configuration returned by current, such
+// as config.Store.Current. Routes and upstreams apply from the next request;
+// timeouts are fixed here, so that reloads keep the connection pool.
+func New(current func() *config.Config) *Handler {
+	return &Handler{current: current, transport: newTransport(current().Timeouts)}
+}
+
+// currentTable compiles the routing table again when the configuration changed.
+func (h *Handler) currentTable() *table {
+	cfg := h.current()
+	if t := h.table.Load(); t != nil && t.cfg == cfg {
+		return t
+	}
+	// Concurrent requests may each compile it. That is cheap, harmless and
+	// over after one round, so it needs no lock.
+	t := newTable(cfg, func(u config.Upstream) http.Handler {
+		return newUpstream(u, h.transport)
+	})
+	h.table.Store(t)
+	return t
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -36,7 +52,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "CONNECT is not supported", http.StatusMethodNotAllowed)
 		return
 	}
-	route := h.table.match(r.Host, r.URL.Path)
+	route := h.currentTable().match(r.Host, r.URL.Path)
 	if route == nil {
 		http.Error(w, "no route matches this request", http.StatusNotFound)
 		return
