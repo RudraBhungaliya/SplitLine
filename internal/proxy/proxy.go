@@ -112,21 +112,31 @@ func (h *Handler) currentTable() *table {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	answer, statuses, complete := &statusWriter{ResponseWriter: w}, &h.rejected, false
+	start, answer, complete := time.Now(), &statusWriter{ResponseWriter: w}, false
 	w = answer
-	defer func() { statuses[answer.result(complete)].Add(1) }()
-
-	if r.Method == http.MethodConnect {
-		http.Error(w, "CONNECT is not supported", http.StatusMethodNotAllowed)
-		return
-	}
+	identify(r)
 	table := h.currentTable()
 	route := table.match(r.Host, r.URL.Path)
-	if route == nil {
-		http.Error(w, "no route matches this request", http.StatusNotFound)
+	defer func() {
+		statuses, name := &h.rejected, ""
+		if route != nil {
+			statuses, name = route.upstream.statuses, route.upstream.cfg.Name
+		}
+		statuses[answer.result(complete)].Add(1)
+		logAccess(&table.cfg.Logging, r, answer, name, complete, time.Since(start))
+	}()
+
+	if r.Method == http.MethodConnect {
+		route = nil // CONNECT names a host, not a path
+		http.Error(w, "CONNECT is not supported", http.StatusMethodNotAllowed)
+		complete = true
 		return
 	}
-	statuses = route.upstream.statuses
+	if route == nil {
+		http.Error(w, "no route matches this request", http.StatusNotFound)
+		complete = true
+		return
+	}
 	e := table.recorder.Capture(r) // nil if this request is not recorded
 	w = e.Observe(w)
 	defer func() { e.Submit(complete) }()

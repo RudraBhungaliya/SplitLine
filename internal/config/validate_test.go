@@ -141,6 +141,11 @@ func TestValidateAdminAndDuplicateTargets(t *testing.T) {
 	invalid(t, "twice", func(c *Config) { c.Upstreams[0].Targets = []string{"http://a", "http://a"} }, "upstreams[0].targets[1]: http://a is listed twice")
 }
 
+func TestValidateLogging(t *testing.T) {
+	invalid(t, "logging", func(c *Config) { c.Logging = Logging{Format: "xml"} },
+		`logging: format "xml" must be text or json`, "logging: sample_percent 0 must be above 0")
+}
+
 func TestValidateRecording(t *testing.T) {
 	invalid(t, "dir", func(c *Config) { c.Recording.Dir = "" }, "recording:\ndir is required")
 }

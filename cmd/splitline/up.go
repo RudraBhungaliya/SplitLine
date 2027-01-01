@@ -44,6 +44,11 @@ func up(ctx context.Context, path string) error {
 		return err
 	}
 	cfg := store.Current()
+	if cfg.Logging.Format == "json" {
+		slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	} else {
+		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	}
 
 	var tlsConfig *tls.Config
 	if cfg.TLS != nil {

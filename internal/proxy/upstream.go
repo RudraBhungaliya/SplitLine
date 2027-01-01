@@ -69,7 +69,7 @@ func (t *balancedTransport) RoundTrip(req *http.Request) (*http.Response, error)
 			res.Body.Close()
 		}
 		slog.Warn("retrying on another target", "method", req.Method, "path", req.URL.Path,
-			"failed", target.URL.Host, "next", next.URL.Host)
+			"failed", target.URL.Host, "next", next.URL.Host, "request_id", req.Header.Get(requestIDHeader))
 		target = next
 	}
 }

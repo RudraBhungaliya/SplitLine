@@ -31,6 +31,6 @@ func handleError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	// The query is left out of the log because it may hold secrets.
 	slog.Warn("upstream request failed", "method", r.Method, "path", r.URL.Path,
-		"status", status, "error", err)
+		"status", status, "request_id", r.Header.Get(requestIDHeader), "error", err)
 	http.Error(w, http.StatusText(status), status)
 }

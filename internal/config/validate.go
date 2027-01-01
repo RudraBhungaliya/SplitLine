@@ -23,6 +23,7 @@ func (c *Config) Validate() error {
 		c.validateRoutes(),
 		c.validateDiff(),
 		c.validateRecording(),
+		c.Logging.validate(),
 	)
 }
 
@@ -238,4 +239,15 @@ func (c *Config) validateRecording() error {
 		return fmt.Errorf("recording:\n%w", err)
 	}
 	return nil
+}
+
+func (l *Logging) validate() error {
+	var errs []error
+	if l.Format != "text" && l.Format != "json" {
+		errs = append(errs, fmt.Errorf("logging: format %q must be text or json", l.Format))
+	}
+	if p := l.SamplePercent; !(p > 0 && p <= 100) {
+		errs = append(errs, fmt.Errorf("logging: sample_percent %v must be above 0 and at most 100", p))
+	}
+	return errors.Join(errs...)
 }
