@@ -71,6 +71,15 @@ func TestValidateRoutes(t *testing.T) {
 	}, "routes[1]: duplicate")
 }
 
+func TestValidateRouteHostAndTimeout(t *testing.T) {
+	for _, host := range []string{"example.com:80", "http://example.com", "*.example.com"} {
+		invalid(t, host, func(c *Config) { c.Routes[0].Host = host }, "routes[0]: host")
+	}
+	for _, d := range []time.Duration{-time.Second, -1} {
+		invalid(t, d.String(), func(c *Config) { c.Routes[0].Timeout = d }, "routes[0].timeout: ")
+	}
+}
+
 func TestValidateShadow(t *testing.T) {
 	invalid(t, "unknown upstream", func(c *Config) { c.Routes[0].Shadow.Upstream = "nope" }, `routes[0].shadow: unknown upstream "nope"`)
 	invalid(t, "same as primary", func(c *Config) { c.Routes[0].Shadow.Upstream = "production" }, "must differ from the primary")

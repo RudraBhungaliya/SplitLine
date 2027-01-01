@@ -48,10 +48,13 @@ type Upstream struct {
 
 // Route sends requests matching Host and PathPrefix to an upstream.
 type Route struct {
-	Host       string  `yaml:"host"` // empty matches every host
-	PathPrefix string  `yaml:"path_prefix"`
-	Upstream   string  `yaml:"upstream"`
-	Shadow     *Shadow `yaml:"shadow"` // nil disables shadowing
+	Host       string `yaml:"host"` // empty matches every host
+	PathPrefix string `yaml:"path_prefix"`
+	Upstream   string `yaml:"upstream"`
+	// Timeout bounds the whole exchange, including both bodies, so leave it
+	// unset for long-lived streams and WebSockets. Zero means no limit.
+	Timeout time.Duration `yaml:"timeout"`
+	Shadow  *Shadow       `yaml:"shadow"` // nil disables shadowing
 }
 
 // Shadow copies a sample of a route's requests to a second upstream.

@@ -104,6 +104,14 @@ func (c *Config) validateRoutes() error {
 		if !strings.HasPrefix(r.PathPrefix, "/") {
 			errs = append(errs, fmt.Errorf("%s: path_prefix %q must start with /", at, r.PathPrefix))
 		}
+		if strings.ContainsAny(r.Host, ":/*") {
+			errs = append(errs, fmt.Errorf("%s: host %q must be a plain host name without scheme, port or wildcard", at, r.Host))
+		}
+		if r.Timeout != 0 {
+			if err := validateTimeout(at+".timeout", r.Timeout); err != nil {
+				errs = append(errs, err)
+			}
+		}
 		key := strings.ToLower(r.Host) + r.PathPrefix
 		if seen[key] {
 			errs = append(errs, fmt.Errorf("%s: duplicate host and path_prefix %q", at, key))
