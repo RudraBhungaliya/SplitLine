@@ -75,6 +75,7 @@ func newUpstream(u config.Upstream, transport http.RoundTripper) http.Handler {
 	return &httputil.ReverseProxy{
 		Transport:    transport,
 		ErrorHandler: handleError,
+		BufferPool:   copyBuffers,
 		Rewrite: func(r *httputil.ProxyRequest) {
 			// ReverseProxy drops query parameters that Go cannot parse. Forward
 			// the original, so upstreams see what the client sent.
