@@ -6,8 +6,8 @@ import (
 	"context"
 	"net"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
+	"reflect"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -20,30 +20,53 @@ const maxIdlePerTarget = 256
 
 // Handler is the reverse proxy. It is safe for concurrent use.
 type Handler struct {
+	ctx       context.Context // bounds the health checks
 	current   func() *config.Config
 	transport *http.Transport
 	table     atomic.Pointer[table]
+	rebuild   sync.Mutex // held while replacing table
 }
 
 // New returns a proxy that follows the configuration returned by current, such
 // as config.Store.Current. Routes and upstreams apply from the next request;
-// timeouts are fixed here, so that reloads keep the connection pool.
-func New(current func() *config.Config) *Handler {
-	return &Handler{current: current, transport: newTransport(current().Timeouts)}
+// timeouts are fixed here, so that reloads keep the connection pool. Health
+// checks run until ctx is done.
+func New(ctx context.Context, current func() *config.Config) *Handler {
+	h := &Handler{ctx: ctx, current: current, transport: newTransport(current().Timeouts)}
+	h.currentTable() // starts the health checks before the first request
+	return h
 }
 
 // currentTable compiles the routing table again when the configuration changed.
 func (h *Handler) currentTable() *table {
-	cfg := h.current()
-	if t := h.table.Load(); t != nil && t.cfg == cfg {
+	if t := h.table.Load(); t != nil && t.cfg == h.current() {
 		return t
 	}
-	// Concurrent requests may each compile it. That is cheap, harmless and
-	// over after one round, so it needs no lock.
-	t := newTable(cfg, func(u config.Upstream) http.Handler {
-		return newUpstream(u, h.transport)
-	})
+	h.rebuild.Lock()
+	defer h.rebuild.Unlock()
+	cfg, old := h.current(), h.table.Load()
+	if old != nil && old.cfg == cfg {
+		return old // another request was faster
+	}
+
+	upstreams := make(map[string]*upstream)
+	for _, u := range cfg.Upstreams {
+		// An unchanged upstream keeps its latencies and open circuits.
+		if old != nil && old.upstreams[u.Name] != nil && reflect.DeepEqual(old.upstreams[u.Name].cfg, u) {
+			upstreams[u.Name] = old.upstreams[u.Name]
+		} else {
+			upstreams[u.Name] = newUpstream(h.ctx, u, h.transport)
+		}
+	}
+	t := newTable(cfg, upstreams)
 	h.table.Store(t)
+	if old != nil {
+		for name, u := range old.upstreams {
+			if upstreams[name] != u {
+				u.stop()
+			}
+		}
+	}
 	return t
 }
 
@@ -79,26 +102,5 @@ func newTransport(t config.Timeouts) *http.Transport {
 		// Pass bodies through untouched: the transport would otherwise ask for
 		// gzip on its own and hand the client a decompressed body.
 		DisableCompression: true,
-	}
-}
-
-func newUpstream(u config.Upstream, transport http.RoundTripper) http.Handler {
-	targets := make([]*url.URL, len(u.Targets))
-	for i, target := range u.Targets {
-		targets[i], _ = url.Parse(target) // config.Validate has already parsed it
-	}
-	var next atomic.Uint64
-	return &httputil.ReverseProxy{
-		Transport:    transport,
-		ErrorHandler: handleError,
-		BufferPool:   copyBuffers,
-		Rewrite: func(r *httputil.ProxyRequest) {
-			// ReverseProxy drops query parameters that Go cannot parse. Forward
-			// the original, so upstreams see what the client sent.
-			r.Out.URL.RawQuery = r.In.URL.RawQuery
-			r.SetURL(targets[(next.Add(1)-1)%uint64(len(targets))])
-			r.Out.Host = r.In.Host
-			r.SetXForwarded()
-		},
 	}
 }

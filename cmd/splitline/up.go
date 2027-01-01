@@ -63,14 +63,14 @@ func up(ctx context.Context, path string) error {
 	}
 	slog.Info("listening", "address", ln.Addr().String(), "tls", tlsConfig != nil)
 
-	watchCtx, stopWatch := context.WithCancel(ctx)
+	background, stopBackground := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer wg.Wait()
-	defer stopWatch()
+	defer stopBackground()
 	wg.Go(func() {
-		if err := store.Watch(watchCtx); err != nil {
+		if err := store.Watch(background); err != nil {
 			slog.Error("hot reload is off", "error", err)
 		}
 	})
-	return proxy.Serve(ctx, ln, proxy.New(store.Current), tlsConfig, cfg.Timeouts)
+	return proxy.Serve(ctx, ln, proxy.New(background, store.Current), tlsConfig, cfg.Timeouts)
 }

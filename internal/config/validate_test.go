@@ -107,6 +107,28 @@ func TestValidateIgnoreRules(t *testing.T) {
 	}
 }
 
+func TestValidateBalance(t *testing.T) {
+	invalid(t, "unknown", func(c *Config) { c.Upstreams[0].Balance = "random" }, "upstreams[0]: balance")
+}
+
+func TestValidateRetries(t *testing.T) {
+	for _, n := range []int{-1, 2} { // the upstream has two targets
+		invalid(t, "count", func(c *Config) { c.Upstreams[0].Retries = n }, "upstreams[0]: retries")
+	}
+}
+
+func TestValidateCircuitBreaker(t *testing.T) {
+	invalid(t, "empty", func(c *Config) { c.Upstreams[0].CircuitBreaker = &CircuitBreaker{} },
+		"upstreams[0].circuit_breaker: failures", "upstreams[0].circuit_breaker.cooldown: ")
+}
+
+func TestValidateHealthCheck(t *testing.T) {
+	for _, path := range []string{"", "healthz", "//other.example/healthz", "/%zz"} {
+		invalid(t, path, func(c *Config) { c.Upstreams[0].HealthCheck = &HealthCheck{Path: path} },
+			"upstreams[0].health_check: path", "health_check.interval: ", "health_check.timeout: ")
+	}
+}
+
 func TestValidateReportsEveryProblem(t *testing.T) {
 	invalid(t, "all", func(c *Config) {
 		c.Listen = ""

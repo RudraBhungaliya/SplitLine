@@ -40,7 +40,7 @@ func serve(t *testing.T, h http.Handler) *httptest.Server {
 // startProxy starts an upstream running backend and a proxy in front of it.
 func startProxy(t *testing.T, backend http.HandlerFunc) *httptest.Server {
 	t.Helper()
-	return serve(t, New(fixed(testConfig(serve(t, backend).URL))))
+	return serve(t, New(t.Context(), fixed(testConfig(serve(t, backend).URL))))
 }
 
 func do(t *testing.T, req *http.Request) (*http.Response, string) {
@@ -103,7 +103,7 @@ func TestTargetsTakeTurns(t *testing.T) {
 			io.WriteString(w, name)
 		})).URL)
 	}
-	proxy := serve(t, New(fixed(testConfig(targets...))))
+	proxy := serve(t, New(t.Context(), fixed(testConfig(targets...))))
 	var got string
 	for range 4 {
 		_, body := do(t, newRequest(t, "GET", proxy.URL, nil))
@@ -117,7 +117,7 @@ func TestTargetsTakeTurns(t *testing.T) {
 func TestRejectedRequests(t *testing.T) {
 	cfg := testConfig("http://127.0.0.1:1")
 	cfg.Routes[0].PathPrefix = "/api"
-	h := New(fixed(cfg))
+	h := New(t.Context(), fixed(cfg))
 	for _, tc := range []struct {
 		method, path string
 		want         int
@@ -151,7 +151,7 @@ func TestReloadUnderLoad(t *testing.T) {
 	var live atomic.Pointer[config.Config]
 	before, after := testConfig(upstream("before")), testConfig(upstream("after"))
 	live.Store(before)
-	proxy := serve(t, New(live.Load))
+	proxy := serve(t, New(t.Context(), live.Load))
 
 	done := make(chan struct{})
 	var wg sync.WaitGroup

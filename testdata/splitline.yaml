@@ -5,6 +5,15 @@ upstreams:
     targets:
       - http://127.0.0.1:8081
       - http://127.0.0.1:8082
+    balance: ewma # prefer the faster target; the default is round_robin
+    retries: 1
+    circuit_breaker:
+      failures: 5
+      cooldown: 10s
+    health_check:
+      path: /healthz
+      interval: 5s
+      timeout: 1s
   - name: staging
     targets:
       - http://127.0.0.1:9081

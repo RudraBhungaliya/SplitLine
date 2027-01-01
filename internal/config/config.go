@@ -48,10 +48,38 @@ var defaultTimeouts = Timeouts{
 	Shutdown:       15 * time.Second,
 }
 
+// Values of Upstream.Balance.
+const (
+	RoundRobin = "round_robin" // the default
+	EWMA       = "ewma"        // prefer targets that respond quickly
+)
+
 // Upstream is a named group of interchangeable backend servers.
 type Upstream struct {
 	Name    string   `yaml:"name"`
 	Targets []string `yaml:"targets"`
+	Balance string   `yaml:"balance"`
+
+	// Retries is how many other targets to try after a failure. Only
+	// idempotent requests without a body are retried.
+	Retries int `yaml:"retries"`
+
+	CircuitBreaker *CircuitBreaker `yaml:"circuit_breaker"` // nil disables it
+	HealthCheck    *HealthCheck    `yaml:"health_check"`    // nil disables it
+}
+
+// HealthCheck requests Path from every target and skips those that do not
+// answer with a 2xx status.
+type HealthCheck struct {
+	Path     string        `yaml:"path"`
+	Interval time.Duration `yaml:"interval"`
+	Timeout  time.Duration `yaml:"timeout"`
+}
+
+// CircuitBreaker stops sending requests to a target that keeps failing.
+type CircuitBreaker struct {
+	Failures int           `yaml:"failures"` // in a row, before the target is skipped
+	Cooldown time.Duration `yaml:"cooldown"` // until it gets one trial request
 }
 
 // Route sends requests matching Host and PathPrefix to an upstream.
