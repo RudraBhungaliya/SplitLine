@@ -143,3 +143,33 @@ func TestUpFailsFast(t *testing.T) {
 		}
 	}
 }
+
+func TestUpShadows(t *testing.T) {
+	copies := make(chan string, 100)
+	staging := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { copies <- r.Header.Get("X-Shadow") }))
+	t.Cleanup(staging.Close)
+	path, addr := filepath.Join(t.TempDir(), "splitline.yaml"), freeAddress(t)
+	content := fmt.Sprintf(`
+listen: %s
+upstreams:
+  - {name: production, targets: [%s]}
+  - {name: staging, targets: [%s]}
+routes:
+  - path_prefix: /
+    upstream: production
+    shadow: {upstream: staging, sample_percent: 100, set_headers: {X-Shadow: "1"}}
+`, addr, namedUpstream(t, "production"), staging.URL)
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	startUp(t, path)
+	eventually(t, http.DefaultClient, "http://"+addr, "production http")
+	select {
+	case got := <-copies:
+		if got != "1" {
+			t.Errorf("the copy lacks its header: %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("staging received no copy")
+	}
+}
