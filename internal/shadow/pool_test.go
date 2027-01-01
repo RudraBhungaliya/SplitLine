@@ -106,7 +106,7 @@ func TestTimeoutFreesTheWorker(t *testing.T) {
 			w.(*response).ProxyError(r.Context().Err())
 		}))
 		p.submit(get("/", func(http.ResponseWriter, *http.Request) {}))
-		expectStats(t, p, Stats{})
+		expectStats(t, p, Stats{Queued: 1})
 		time.Sleep(time.Second)
 		expectStats(t, p, Stats{Sent: 1, Failed: 1})
 	})

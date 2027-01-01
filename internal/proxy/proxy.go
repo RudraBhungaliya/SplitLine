@@ -28,6 +28,7 @@ type Handler struct {
 	transport *http.Transport
 	shadows   *shadow.Pool
 	recorded  cassette.Counters
+	rejected  statusCounts
 	closing   sync.WaitGroup // recorders that a reload replaced
 	table     atomic.Pointer[table]
 	rebuild   sync.Mutex // held while replacing table
@@ -82,6 +83,9 @@ func (h *Handler) currentTable() *table {
 			upstreams[u.Name] = old.upstreams[u.Name]
 		} else {
 			upstreams[u.Name] = newUpstream(h.ctx, u, h.transport)
+			if old != nil && old.upstreams[u.Name] != nil {
+				upstreams[u.Name].statuses = old.upstreams[u.Name].statuses
+			}
 		}
 	}
 	t := newTable(cfg, upstreams)
@@ -108,6 +112,10 @@ func (h *Handler) currentTable() *table {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	answer, statuses, complete := &statusWriter{ResponseWriter: w}, &h.rejected, false
+	w = answer
+	defer func() { statuses[answer.result(complete)].Add(1) }()
+
 	if r.Method == http.MethodConnect {
 		http.Error(w, "CONNECT is not supported", http.StatusMethodNotAllowed)
 		return
@@ -118,7 +126,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no route matches this request", http.StatusNotFound)
 		return
 	}
-	complete := false
+	statuses = route.upstream.statuses
 	e := table.recorder.Capture(r) // nil if this request is not recorded
 	w = e.Observe(w)
 	defer func() { e.Submit(complete) }()

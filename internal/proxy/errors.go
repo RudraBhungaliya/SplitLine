@@ -18,17 +18,19 @@ func handleError(w http.ResponseWriter, r *http.Request, err error) {
 		rec.ProxyError(err)
 		return
 	}
+	if errors.Is(r.Context().Err(), context.Canceled) {
+		// The client hung up. An error status would be compared with the shadow
+		// and recorded, as if the upstream had answered with it.
+		panic(http.ErrAbortHandler)
+	}
 	status := http.StatusBadGateway
 	if errors.Is(err, balancer.ErrUnavailable) {
 		status = http.StatusServiceUnavailable
 	} else if ne, ok := errors.AsType[net.Error](err); ok && ne.Timeout() {
 		status = http.StatusGatewayTimeout
 	}
-	// A client that hung up is not an upstream failure.
-	if !errors.Is(r.Context().Err(), context.Canceled) {
-		// The query is left out of the log because it may hold secrets.
-		slog.Warn("upstream request failed", "method", r.Method, "path", r.URL.Path,
-			"status", status, "error", err)
-	}
+	// The query is left out of the log because it may hold secrets.
+	slog.Warn("upstream request failed", "method", r.Method, "path", r.URL.Path,
+		"status", status, "error", err)
 	http.Error(w, http.StatusText(status), status)
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
 	"log/slog"
 	"net"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/RudraBhungaliya/SplitLine/internal/config"
+	"github.com/RudraBhungaliya/SplitLine/internal/metrics"
 	"github.com/RudraBhungaliya/SplitLine/internal/proxy"
 	"github.com/RudraBhungaliya/SplitLine/internal/shadow"
 	"github.com/RudraBhungaliya/SplitLine/internal/tlsutil"
@@ -55,6 +57,13 @@ func up(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	var admin net.Listener
+	if cfg.Admin != "" {
+		if admin, err = net.Listen("tcp", cfg.Admin); err != nil {
+			ln.Close()
+			return fmt.Errorf("admin: %w", err)
+		}
+	}
 	slog.Info("listening", "address", ln.Addr().String(), "tls", tlsConfig != nil)
 
 	// Shadowing and health checks continue while the last requests drain.
@@ -68,6 +77,15 @@ func up(ctx context.Context, path string) error {
 		}
 	})
 	handler := proxy.New(background, store.Current)
+	if admin != nil {
+		slog.Info("serving metrics", "address", admin.Addr().String())
+		endpoints := metrics.NewHandler(handler, func() bool { return ctx.Err() == nil })
+		wg.Go(func() {
+			if err := proxy.Serve(background, admin, endpoints, nil, cfg.Timeouts); err != nil {
+				slog.Error("metrics are off", "error", err)
+			}
+		})
+	}
 	err = proxy.Serve(ctx, ln, handler, tlsConfig, cfg.Timeouts)
 	stopBackground()
 	handler.Close()

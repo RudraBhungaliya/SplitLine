@@ -18,7 +18,8 @@ import (
 // request handlers share it across goroutines.
 type Config struct {
 	Listen    string     `yaml:"listen"`
-	TLS       *TLS       `yaml:"tls"` // nil serves plain HTTP
+	Admin     string     `yaml:"admin"` // address for metrics and health endpoints; empty disables them
+	TLS       *TLS       `yaml:"tls"`   // nil serves plain HTTP
 	Timeouts  Timeouts   `yaml:"timeouts"`
 	Shadowing Shadowing  `yaml:"shadowing"`
 	Upstreams []Upstream `yaml:"upstreams"`

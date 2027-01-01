@@ -40,6 +40,7 @@ type Stats struct {
 	Matched int64 // compared with the primary response and equal under the rules
 	Drifted int64 // compared and different
 
+	Queued        int   // waiting for a worker right now
 	BufferedBytes int64 // request and response bodies held right now
 }
 
@@ -78,6 +79,7 @@ func (p *Pool) Stats() Stats {
 		Matched: p.matched.Load(),
 		Drifted: p.drifted.Load(),
 
+		Queued:        len(p.queue),
 		BufferedBytes: p.memory.Used(),
 	}
 }

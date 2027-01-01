@@ -136,6 +136,11 @@ func TestValidateShadowHeadersAndBody(t *testing.T) {
 	invalid(t, "value", func(c *Config) { c.Routes[0].Shadow.SetHeaders = map[string]string{"X-A": "1\r\nX-B: 2"} }, "line break")
 }
 
+func TestValidateAdminAndDuplicateTargets(t *testing.T) {
+	invalid(t, "admin", func(c *Config) { c.Admin = "9090" }, "admin: address 9090: missing port in address")
+	invalid(t, "twice", func(c *Config) { c.Upstreams[0].Targets = []string{"http://a", "http://a"} }, "upstreams[0].targets[1]: http://a is listed twice")
+}
+
 func TestValidateRecording(t *testing.T) {
 	invalid(t, "dir", func(c *Config) { c.Recording.Dir = "" }, "recording:\ndir is required")
 }

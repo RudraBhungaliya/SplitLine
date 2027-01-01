@@ -26,7 +26,8 @@ client ──▶ proxy ──▶ balancer / circuit ──▶ primary upstream
 | Response diffing | `internal/diff` | Done |
 | Recording | `internal/cassette` | Done |
 | Replay | `internal/replay` | Done |
-| Metrics, terminal dashboard | `internal/metrics`, `internal/tui` | Phase 7 |
+| Metrics and health endpoints | `internal/metrics` | Done |
+| Terminal dashboard | `internal/tui` | Planned |
 
 ## Configuration
 
@@ -53,8 +54,8 @@ file is broken, it logs the error and keeps the previous configuration.
 It also checks the content every 2 seconds, because fsnotify can miss changes on
 macOS. Events make a reload prompt; the check guarantees it.
 
-Routes, upstreams and diff rules apply from the next request. `listen`, `tls`,
-`timeouts` and `shadowing` are read once at startup; changing them logs a warning.
+Routes, upstreams and diff rules apply from the next request. `listen`, `admin`,
+`tls`, `timeouts` and `shadowing` are read once at startup; changing them logs a warning.
 
 ## Proxy
 
@@ -222,6 +223,20 @@ splitline replay -f capture.slc --target http://localhost:8081 --rate 10x --diff
   5xx statuses are regressions; with `--diff`, so is any difference.
 
 A replay repeats writes too, so the target must be a system where that is safe.
+
+## Metrics and health
+
+`admin: 127.0.0.1:9090` serves these endpoints. They have no authentication, so
+keep them off public addresses.
+
+- **`/metrics`** uses the Prometheus format. Names start with `splitline_`.
+- **`/healthz`** returns 200 while the process runs.
+- **`/readyz`** returns 503 from the stop signal until the last request is done.
+  Broken upstreams do not affect it, because one failing backend would otherwise
+  take every SplitLine instance out of rotation.
+
+The proxy counts with atomics, and `internal/metrics` reads them when Prometheus
+asks.
 
 ## TLS
 

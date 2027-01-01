@@ -95,6 +95,13 @@ func TestUpProxiesAndReloads(t *testing.T) {
 	eventually(t, http.DefaultClient, "http://"+addr, "new http")
 }
 
+func TestUpServesAdminEndpoints(t *testing.T) {
+	path, admin := filepath.Join(t.TempDir(), "splitline.yaml"), freeAddress(t)
+	writeConfig(t, path, freeAddress(t), "http://127.0.0.1:1", "admin: "+admin+"\n")
+	startUp(t, path)
+	eventually(t, http.DefaultClient, "http://"+admin+"/readyz", "ok\n")
+}
+
 func TestUpServesHTTP2OverTLS(t *testing.T) {
 	dir, addr := t.TempDir(), freeAddress(t)
 	if _, err := run(t, "ca", "init", "--dir", dir); err != nil {
@@ -134,6 +141,7 @@ func TestUpFailsFast(t *testing.T) {
 	defer taken.Close()
 	for name, tc := range map[string]struct{ listen, extra, want string }{
 		"address in use": {taken.Addr().String(), "", "listen tcp"},
+		"admin in use":   {"127.0.0.1:0", "admin: " + taken.Addr().String() + "\n", "admin: listen tcp"},
 		"missing CA":     {"127.0.0.1:0", "tls: {ca_cert: absent.pem, ca_key: absent.key}\n", "load CA"},
 	} {
 		path := filepath.Join(t.TempDir(), "splitline.yaml")
