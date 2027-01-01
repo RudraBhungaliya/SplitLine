@@ -85,3 +85,25 @@ func TestUnusableBodiesAreSkipped(t *testing.T) {
 		})
 	}
 }
+
+func TestMemoryIsBounded(t *testing.T) {
+	cfg := limits
+	cfg.MaxMemory = 10
+	inBubble(t, cfg, func(t *testing.T, p *Pool) {
+		release := make(chan struct{})
+		send := func(body string) {
+			r := httptest.NewRequest("POST", "/", strings.NewReader(body))
+			copied := p.Tee(r, everything, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+			if got, _ := io.ReadAll(r.Body); string(got) != body {
+				t.Errorf("primary read %q", got)
+			}
+			copied.Submit()
+		}
+		send("123456")
+		send("12345") // 11 bytes in total
+		send("1234")
+		expectStats(t, p, Stats{MemoryFull: 1, BufferedBytes: 10})
+		close(release)
+		expectStats(t, p, Stats{Sent: 2, MemoryFull: 1}) // all memory is returned
+	})
+}

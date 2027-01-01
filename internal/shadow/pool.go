@@ -21,7 +21,9 @@ type Pool struct {
 
 	buffers sync.Pool // of *bytes.Buffer
 
-	sent, failed, queueFull, tooLarge, incomplete atomic.Int64
+	buffered atomic.Int64 // body bytes held by all copies
+
+	sent, failed, queueFull, memoryFull, tooLarge, incomplete atomic.Int64
 }
 
 // maxPooledBuffer keeps one large upload from pinning its memory in the pool.
@@ -32,8 +34,11 @@ type Stats struct {
 	Sent       int64 // answered, with any status
 	Failed     int64 // no complete response
 	QueueFull  int64 // dropped because the workers could not keep up
+	MemoryFull int64 // dropped because all copies together exceeded max_memory_bytes
 	TooLarge   int64 // skipped for exceeding max_body_bytes
 	Incomplete int64 // skipped because the primary did not read the whole body
+
+	BufferedBytes int64 // request bodies held right now
 }
 
 // job is one request copy that is ready to send.
@@ -60,8 +65,11 @@ func (p *Pool) Stats() Stats {
 		Sent:       p.sent.Load(),
 		Failed:     p.failed.Load(),
 		QueueFull:  p.queueFull.Load(),
+		MemoryFull: p.memoryFull.Load(),
 		TooLarge:   p.tooLarge.Load(),
 		Incomplete: p.incomplete.Load(),
+
+		BufferedBytes: p.buffered.Load(),
 	}
 }
 
@@ -70,6 +78,7 @@ func (p *Pool) release(j *job) {
 	if j.body == nil {
 		return
 	}
+	p.buffered.Add(-int64(j.body.Len()))
 	if j.body.Cap() <= maxPooledBuffer {
 		j.body.Reset()
 		p.buffers.Put(j.body)

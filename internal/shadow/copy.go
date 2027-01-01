@@ -70,6 +70,12 @@ func (c *Copy) record(p []byte, eof bool, size int64) {
 		c.giveUp()
 		return
 	}
+	if c.pool.buffered.Add(int64(len(p))) > c.pool.cfg.MaxMemory {
+		c.pool.buffered.Add(-int64(len(p)))
+		c.pool.memoryFull.Add(1)
+		c.giveUp()
+		return
+	}
 	c.job.body.Write(p)
 	// A reader that knows the size may stop there without reading up to EOF.
 	c.complete = eof || int64(c.job.body.Len()) == size

@@ -49,6 +49,7 @@ func TestWorkerSendsTheCopy(t *testing.T) {
 			w.WriteHeader(500) // still an answer
 		})
 		j.body = bytes.NewBufferString("data")
+		p.buffered.Add(4) // as Tee would have
 		p.submit(j)
 		expectStats(t, p, Stats{Sent: 1})
 	})
