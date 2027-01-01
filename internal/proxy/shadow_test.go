@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -58,4 +59,97 @@ func TestShadowGetsTheSameRequest(t *testing.T) {
 	if got := <-staging; got != want {
 		t.Errorf("staging got %+v, want %+v", got, want)
 	}
+}
+
+// With every worker stuck, production must answer as if shadowing were off.
+func TestStuckStagingNeverBlocksProduction(t *testing.T) {
+	for _, drop := range []string{config.DropNewest, config.DropOldest} {
+		t.Run(drop, func(t *testing.T) {
+			release := make(chan struct{})
+			staging := serve(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+			cfg := shadowConfig(serve(t, &counter{status: 200}).URL, staging.URL)
+			cfg.Shadowing.Workers, cfg.Shadowing.Queue, cfg.Shadowing.Drop = 2, 3, drop
+			h := New(t.Context(), fixed(cfg))
+			proxy := serve(t, h)
+
+			// No response could arrive here if production waited for staging,
+			// because staging answers only after this loop.
+			var wg sync.WaitGroup
+			for range 10 {
+				wg.Go(func() {
+					for range 20 {
+						if got := status(t, "POST", proxy.URL, strings.NewReader("body")); got != 200 {
+							t.Errorf("got %d", got)
+						}
+					}
+				})
+			}
+			wg.Wait()
+			waitStats(t, h, func(s shadow.Stats) bool { return s.QueueFull == 195 && s.BufferedBytes == 5*4 })
+			close(release)
+			waitStats(t, h, func(s shadow.Stats) bool { return s.Sent == 5 && s.BufferedBytes == 0 })
+		})
+	}
+}
+
+func TestBrokenStagingNeverReachesTheClient(t *testing.T) {
+	hijack := func(raw string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+				io.WriteString(conn, raw)
+				conn.Close()
+			}
+		}
+	}
+	for name, tc := range map[string]struct {
+		staging http.Handler // nil refuses connections
+		failed  bool
+	}{
+		"refused":         {nil, true},
+		"closes at once":  {hijack(""), true},
+		"garbage":         {hijack("not http\r\n\r\n"), true},
+		"breaks mid-body": {hijack("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial"), true},
+		"too slow": {http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			io.Copy(io.Discard, r.Body) // a server notices a disconnect only after the body
+			hang(w, r)
+		}), true},
+		"500 storm": {&counter{status: 500}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			staging := serve(t, tc.staging)
+			if tc.staging == nil {
+				staging.Close()
+			}
+			cfg := shadowConfig(serve(t, &counter{status: 200}).URL, staging.URL)
+			cfg.Shadowing.Timeout = 100 * time.Millisecond
+			h := New(t.Context(), fixed(cfg))
+			proxy := serve(t, h)
+			for range 20 {
+				if got := status(t, "POST", proxy.URL, strings.NewReader("body")); got != 200 {
+					t.Errorf("client got %d", got)
+				}
+			}
+			waitStats(t, h, func(s shadow.Stats) bool {
+				done := s.Sent
+				if tc.failed {
+					done = s.Failed
+				}
+				return done == 20 && s.BufferedBytes == 0
+			})
+		})
+	}
+}
+
+func TestShadowIsSentWhenProductionFails(t *testing.T) {
+	staging := &counter{status: 200}
+	cfg := shadowConfig(serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		panic(http.ErrAbortHandler) // production drops the connection
+	})).URL, serve(t, staging).URL)
+	h := New(t.Context(), fixed(cfg))
+	if got := status(t, "POST", serve(t, h).URL, strings.NewReader("body")); got != http.StatusBadGateway {
+		t.Errorf("got %d", got)
+	}
+	waitStats(t, h, func(s shadow.Stats) bool { return s.Sent == 1 })
 }
