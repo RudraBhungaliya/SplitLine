@@ -108,12 +108,13 @@ func TestNeedsRestart(t *testing.T) {
 		change func(*Config)
 		want   bool
 	}{
-		"nothing":  {func(*Config) {}, false},
-		"routes":   {func(c *Config) { c.Routes = nil }, false},
-		"listen":   {func(c *Config) { c.Listen = ":1" }, true},
-		"timeouts": {func(c *Config) { c.Timeouts.Idle++ }, true},
-		"tls path": {func(c *Config) { c.TLS = &TLS{CACert: "other"} }, true},
-		"tls off":  {func(c *Config) { c.TLS = nil }, true},
+		"nothing":   {func(*Config) {}, false},
+		"routes":    {func(c *Config) { c.Routes = nil }, false},
+		"listen":    {func(c *Config) { c.Listen = ":1" }, true},
+		"timeouts":  {func(c *Config) { c.Timeouts.Idle++ }, true},
+		"shadowing": {func(c *Config) { c.Shadowing.Workers++ }, true},
+		"tls path":  {func(c *Config) { c.TLS = &TLS{CACert: "other"} }, true},
+		"tls off":   {func(c *Config) { c.TLS = nil }, true},
 	} {
 		base := Config{Listen: ":80", TLS: &TLS{CACert: "ca"}, Routes: []Route{{}}}
 		changed := base

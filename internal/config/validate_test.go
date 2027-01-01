@@ -129,6 +129,14 @@ func TestValidateHealthCheck(t *testing.T) {
 	}
 }
 
+func TestValidateShadowing(t *testing.T) {
+	invalid(t, "workers", func(c *Config) { c.Shadowing.Workers = 0 }, "shadowing: workers")
+	invalid(t, "queue", func(c *Config) { c.Shadowing.Queue = -1 }, "shadowing: workers")
+	invalid(t, "memory", func(c *Config) { c.Shadowing.MaxMemory = 0 }, "shadowing: workers")
+	invalid(t, "drop", func(c *Config) { c.Shadowing.Drop = "random" }, "shadowing: drop")
+	invalid(t, "timeout", func(c *Config) { c.Shadowing.Timeout = 0 }, "shadowing.timeout: ")
+}
+
 func TestValidateReportsEveryProblem(t *testing.T) {
 	invalid(t, "all", func(c *Config) {
 		c.Listen = ""

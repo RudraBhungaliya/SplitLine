@@ -18,6 +18,7 @@ type Config struct {
 	Listen    string     `yaml:"listen"`
 	TLS       *TLS       `yaml:"tls"` // nil serves plain HTTP
 	Timeouts  Timeouts   `yaml:"timeouts"`
+	Shadowing Shadowing  `yaml:"shadowing"`
 	Upstreams []Upstream `yaml:"upstreams"`
 	Routes    []Route    `yaml:"routes"`
 	Diff      Diff       `yaml:"diff"`
@@ -46,6 +47,31 @@ var defaultTimeouts = Timeouts{
 	ResponseHeader: 30 * time.Second,
 	Idle:           90 * time.Second,
 	Shutdown:       15 * time.Second,
+}
+
+// Values of Shadowing.Drop.
+const (
+	DropNewest = "newest" // the default: refuse new copies while the queue is full
+	DropOldest = "oldest" // discard the copy that waited longest
+)
+
+// Shadowing limits the resources that shadow traffic may use, over all routes.
+// Whatever exceeds them is dropped and counted, never waited for. Omitted
+// fields keep the defaults from defaultShadowing.
+type Shadowing struct {
+	Workers   int           `yaml:"workers"`          // copies sent at the same time
+	Queue     int           `yaml:"queue"`            // copies waiting for a worker
+	Drop      string        `yaml:"drop"`             // which copy to drop when the queue is full
+	MaxMemory int64         `yaml:"max_memory_bytes"` // for the request bodies of all copies
+	Timeout   time.Duration `yaml:"timeout"`          // for one copy, including its response
+}
+
+var defaultShadowing = Shadowing{
+	Workers:   64,
+	Queue:     1024,
+	Drop:      DropNewest,
+	MaxMemory: 64 << 20,
+	Timeout:   10 * time.Second,
 }
 
 // Values of Upstream.Balance.
@@ -128,7 +154,7 @@ func parse(data []byte) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true) // a misspelled key must fail, not be silently ignored
 
-	cfg := Config{Timeouts: defaultTimeouts}
+	cfg := Config{Timeouts: defaultTimeouts, Shadowing: defaultShadowing}
 	if err := dec.Decode(&cfg); errors.Is(err, io.EOF) {
 		return nil, errors.New("configuration is empty")
 	} else if err != nil {

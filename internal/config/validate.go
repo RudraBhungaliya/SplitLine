@@ -18,6 +18,7 @@ func (c *Config) Validate() error {
 		c.validateListen(),
 		c.validateTLS(),
 		c.Timeouts.validate(),
+		c.Shadowing.validate(),
 		c.validateUpstreams(),
 		c.validateRoutes(),
 		c.Diff.validate(),
@@ -50,6 +51,17 @@ func (t *Timeouts) validate() error {
 		validateTimeout("timeouts.idle", t.Idle),
 		validateTimeout("timeouts.shutdown", t.Shutdown),
 	)
+}
+
+func (s *Shadowing) validate() error {
+	var errs []error
+	if s.Workers < 1 || s.Queue < 1 || s.MaxMemory < 1 {
+		errs = append(errs, errors.New("shadowing: workers, queue and max_memory_bytes must be at least 1"))
+	}
+	if s.Drop != DropNewest && s.Drop != DropOldest {
+		errs = append(errs, fmt.Errorf("shadowing: drop %q must be %s or %s", s.Drop, DropNewest, DropOldest))
+	}
+	return errors.Join(append(errs, validateTimeout("shadowing.timeout", s.Timeout))...)
 }
 
 func validateTimeout(at string, d time.Duration) error {
