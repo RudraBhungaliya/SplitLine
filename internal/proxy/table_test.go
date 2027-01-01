@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"net/http"
 	"testing"
 
 	"github.com/RudraBhungaliya/SplitLine/internal/config"
@@ -14,7 +13,7 @@ func TestMatch(t *testing.T) {
 		{PathPrefix: "/api/v2/"},
 		{PathPrefix: "/", Host: "Admin.example.com"},
 	}}
-	table := newTable(cfg, func(config.Upstream) http.Handler { return nil })
+	table := newTable(cfg, nil)
 	for _, tc := range []struct{ host, path, wantHost, wantPrefix string }{
 		{"example.com", "/", "", "/"},
 		{"example.com", "/api", "", "/api"},
@@ -35,7 +34,7 @@ func TestMatch(t *testing.T) {
 
 func TestMatchNothing(t *testing.T) {
 	cfg := &config.Config{Routes: []config.Route{{PathPrefix: "/api"}, {PathPrefix: "/", Host: "a.com"}}}
-	table := newTable(cfg, func(config.Upstream) http.Handler { return nil })
+	table := newTable(cfg, nil)
 	for _, path := range []string{"/", "*", ""} {
 		if r := table.match("b.com", path); r != nil {
 			t.Errorf("%q: got %+v", path, r)

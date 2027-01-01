@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"cmp"
-	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -13,23 +12,20 @@ import (
 
 // table is the routing table compiled from one configuration.
 type table struct {
-	cfg    *config.Config
-	routes []route // most specific first
+	cfg       *config.Config
+	upstreams map[string]*upstream
+	routes    []route // most specific first
 }
 
 type route struct {
 	host     string // empty matches every host
 	prefix   string
 	timeout  time.Duration // zero means no limit
-	upstream http.Handler
+	upstream *upstream
 }
 
-func newTable(cfg *config.Config, newUpstream func(config.Upstream) http.Handler) *table {
-	upstreams := make(map[string]http.Handler)
-	for _, u := range cfg.Upstreams {
-		upstreams[u.Name] = newUpstream(u)
-	}
-	t := &table{cfg: cfg}
+func newTable(cfg *config.Config, upstreams map[string]*upstream) *table {
+	t := &table{cfg: cfg, upstreams: upstreams}
 	for _, r := range cfg.Routes {
 		t.routes = append(t.routes, route{r.Host, r.PathPrefix, r.Timeout, upstreams[r.Upstream]})
 	}

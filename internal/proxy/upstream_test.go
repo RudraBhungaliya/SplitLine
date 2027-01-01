@@ -130,3 +130,31 @@ func TestExhaustedRetriesReturnTheLastAnswer(t *testing.T) {
 		t.Errorf("hits: %d and %d, want 1 and 1", a.hits.Load(), b.hits.Load())
 	}
 }
+
+func TestReloadKeepsUnchangedUpstreams(t *testing.T) {
+	backend := &counter{status: 503}
+	cfg := testConfig(serve(t, backend).URL)
+	cfg.Upstreams[0].CircuitBreaker = &config.CircuitBreaker{Failures: 1, Cooldown: time.Hour}
+	var live atomic.Pointer[config.Config]
+	live.Store(cfg)
+	proxy := serve(t, New(live.Load))
+	status(t, "GET", proxy.URL, nil) // opens the circuit
+
+	// A reload parses the file again, so nothing is shared with the old version.
+	reloaded := testConfig(cfg.Upstreams[0].Targets[0])
+	reloaded.Upstreams[0].CircuitBreaker = &config.CircuitBreaker{Failures: 1, Cooldown: time.Hour}
+	reloaded.Routes[0].Timeout = time.Minute
+	live.Store(reloaded)
+	status(t, "GET", proxy.URL, nil)
+	if got := backend.hits.Load(); got != 1 {
+		t.Errorf("an unrelated reload closed the circuit: %d requests", got)
+	}
+
+	changed := *reloaded
+	changed.Upstreams = []config.Upstream{{Name: "primary", Targets: cfg.Upstreams[0].Targets}}
+	live.Store(&changed)
+	status(t, "GET", proxy.URL, nil)
+	if got := backend.hits.Load(); got != 2 {
+		t.Errorf("a changed upstream kept its old settings: %d requests", got)
+	}
+}

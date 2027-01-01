@@ -6,6 +6,8 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"reflect"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -21,6 +23,7 @@ type Handler struct {
 	current   func() *config.Config
 	transport *http.Transport
 	table     atomic.Pointer[table]
+	rebuild   sync.Mutex // held while replacing table
 }
 
 // New returns a proxy that follows the configuration returned by current, such
@@ -32,15 +35,26 @@ func New(current func() *config.Config) *Handler {
 
 // currentTable compiles the routing table again when the configuration changed.
 func (h *Handler) currentTable() *table {
-	cfg := h.current()
-	if t := h.table.Load(); t != nil && t.cfg == cfg {
+	if t := h.table.Load(); t != nil && t.cfg == h.current() {
 		return t
 	}
-	// Concurrent requests may each compile it. That is cheap, harmless and
-	// over after one round, so it needs no lock.
-	t := newTable(cfg, func(u config.Upstream) http.Handler {
-		return newUpstream(u, h.transport)
-	})
+	h.rebuild.Lock()
+	defer h.rebuild.Unlock()
+	cfg, old := h.current(), h.table.Load()
+	if old != nil && old.cfg == cfg {
+		return old // another request was faster
+	}
+
+	upstreams := make(map[string]*upstream)
+	for _, u := range cfg.Upstreams {
+		// An unchanged upstream keeps its latencies and open circuits.
+		if old != nil && old.upstreams[u.Name] != nil && reflect.DeepEqual(old.upstreams[u.Name].cfg, u) {
+			upstreams[u.Name] = old.upstreams[u.Name]
+		} else {
+			upstreams[u.Name] = newUpstream(u, h.transport)
+		}
+	}
+	t := newTable(cfg, upstreams)
 	h.table.Store(t)
 	return t
 }

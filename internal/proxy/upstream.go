@@ -13,8 +13,14 @@ import (
 	"github.com/RudraBhungaliya/SplitLine/internal/config"
 )
 
-func newUpstream(u config.Upstream, transport http.RoundTripper) http.Handler {
-	return &httputil.ReverseProxy{
+// upstream forwards requests to the targets of one configured upstream.
+type upstream struct {
+	http.Handler
+	cfg config.Upstream
+}
+
+func newUpstream(u config.Upstream, transport http.RoundTripper) *upstream {
+	return &upstream{cfg: u, Handler: &httputil.ReverseProxy{
 		Transport:    &balancedTransport{base: transport, balancer: balancer.New(u), retries: u.Retries},
 		ErrorHandler: handleError,
 		BufferPool:   copyBuffers,
@@ -24,7 +30,7 @@ func newUpstream(u config.Upstream, transport http.RoundTripper) http.Handler {
 			r.Out.URL.RawQuery = r.In.URL.RawQuery
 			r.SetXForwarded()
 		},
-	}
+	}}
 }
 
 // balancedTransport sends each request to a target chosen by the balancer and
