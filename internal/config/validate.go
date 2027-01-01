@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,12 +27,20 @@ func (c *Config) Validate() error {
 }
 
 func (c *Config) validateListen() error {
-	_, port, err := net.SplitHostPort(c.Listen)
+	err := validateAddress("listen", c.Listen)
+	if c.Admin != "" {
+		err = errors.Join(err, validateAddress("admin", c.Admin))
+	}
+	return err
+}
+
+func validateAddress(at, address string) error {
+	_, port, err := net.SplitHostPort(address)
 	if err != nil {
-		return fmt.Errorf("listen: %w", err)
+		return fmt.Errorf("%s: %w", at, err)
 	}
 	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
-		return fmt.Errorf("listen: invalid port %q", port)
+		return fmt.Errorf("%s: invalid port %q", at, port)
 	}
 	return nil
 }
@@ -92,6 +101,9 @@ func (c *Config) validateUpstreams() error {
 		for j, target := range u.Targets {
 			if err := validateTarget(target); err != nil {
 				errs = append(errs, fmt.Errorf("%s.targets[%d]: %w", at, j, err))
+			}
+			if slices.Contains(u.Targets[:j], target) {
+				errs = append(errs, fmt.Errorf("%s.targets[%d]: %s is listed twice", at, j, target))
 			}
 		}
 		if u.Balance != "" && u.Balance != RoundRobin && u.Balance != EWMA {

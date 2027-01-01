@@ -42,7 +42,7 @@ func (s *Store) Watch(ctx context.Context) error {
 		} else if changed {
 			slog.Info("config reloaded", "path", s.path)
 			if needsRestart(old, s.Current()) {
-				slog.Warn("changes to listen, tls, timeouts and shadowing apply after a restart")
+				slog.Warn("changes to listen, admin, tls, timeouts and shadowing apply after a restart")
 			}
 		}
 	}
@@ -70,6 +70,6 @@ func (s *Store) Watch(ctx context.Context) error {
 
 // needsRestart reports whether a setting changed that is only read at startup.
 func needsRestart(old, new *Config) bool {
-	return old.Listen != new.Listen || old.Timeouts != new.Timeouts || old.Shadowing != new.Shadowing ||
+	return old.Listen != new.Listen || old.Admin != new.Admin || old.Timeouts != new.Timeouts || old.Shadowing != new.Shadowing ||
 		!reflect.DeepEqual(old.TLS, new.TLS)
 }
