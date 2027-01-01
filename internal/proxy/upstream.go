@@ -16,12 +16,18 @@ import (
 // upstream forwards requests to the targets of one configured upstream.
 type upstream struct {
 	http.Handler
-	cfg config.Upstream
+	cfg  config.Upstream
+	stop context.CancelFunc // ends the health checks
 }
 
-func newUpstream(u config.Upstream, transport http.RoundTripper) *upstream {
-	return &upstream{cfg: u, Handler: &httputil.ReverseProxy{
-		Transport:    &balancedTransport{base: transport, balancer: balancer.New(u), retries: u.Retries},
+func newUpstream(ctx context.Context, u config.Upstream, transport http.RoundTripper) *upstream {
+	ctx, stop := context.WithCancel(ctx)
+	targets := balancer.New(u)
+	if u.HealthCheck != nil {
+		targets.StartHealthChecks(ctx, *u.HealthCheck, transport)
+	}
+	return &upstream{cfg: u, stop: stop, Handler: &httputil.ReverseProxy{
+		Transport:    &balancedTransport{base: transport, balancer: targets, retries: u.Retries},
 		ErrorHandler: handleError,
 		BufferPool:   copyBuffers,
 		Rewrite: func(r *httputil.ProxyRequest) {

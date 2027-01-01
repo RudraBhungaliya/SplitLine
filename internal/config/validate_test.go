@@ -122,6 +122,13 @@ func TestValidateCircuitBreaker(t *testing.T) {
 		"upstreams[0].circuit_breaker: failures", "upstreams[0].circuit_breaker.cooldown: ")
 }
 
+func TestValidateHealthCheck(t *testing.T) {
+	for _, path := range []string{"", "healthz", "//other.example/healthz", "/%zz"} {
+		invalid(t, path, func(c *Config) { c.Upstreams[0].HealthCheck = &HealthCheck{Path: path} },
+			"upstreams[0].health_check: path", "health_check.interval: ", "health_check.timeout: ")
+	}
+}
+
 func TestValidateReportsEveryProblem(t *testing.T) {
 	invalid(t, "all", func(c *Config) {
 		c.Listen = ""

@@ -65,6 +65,15 @@ type Upstream struct {
 	Retries int `yaml:"retries"`
 
 	CircuitBreaker *CircuitBreaker `yaml:"circuit_breaker"` // nil disables it
+	HealthCheck    *HealthCheck    `yaml:"health_check"`    // nil disables it
+}
+
+// HealthCheck requests Path from every target and skips those that do not
+// answer with a 2xx status.
+type HealthCheck struct {
+	Path     string        `yaml:"path"`
+	Interval time.Duration `yaml:"interval"`
+	Timeout  time.Duration `yaml:"timeout"`
 }
 
 // CircuitBreaker stops sending requests to a target that keeps failing.

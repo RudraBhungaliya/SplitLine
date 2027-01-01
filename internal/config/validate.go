@@ -96,8 +96,24 @@ func (c *Config) validateUpstreams() error {
 				errs = append(errs, err)
 			}
 		}
+		if hc := u.HealthCheck; hc != nil {
+			errs = append(errs, hc.validate(at+".health_check"))
+		}
 	}
 	return errors.Join(errs...)
+}
+
+func (hc *HealthCheck) validate(at string) error {
+	var pathErr error
+	// A path that starts with // would name another host.
+	if u, err := url.Parse(hc.Path); err != nil || u.Host != "" || !strings.HasPrefix(hc.Path, "/") {
+		pathErr = fmt.Errorf("%s: path %q must be a URL path that starts with /", at, hc.Path)
+	}
+	return errors.Join(
+		pathErr,
+		validateTimeout(at+".interval", hc.Interval),
+		validateTimeout(at+".timeout", hc.Timeout),
+	)
 }
 
 func validateTarget(target string) error {

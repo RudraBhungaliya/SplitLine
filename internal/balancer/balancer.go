@@ -30,6 +30,7 @@ type Target struct {
 	waiting atomic.Int64 // attempts without response headers yet
 	latency latency
 	breaker *circuit.Breaker // nil if not configured
+	down    atomic.Bool      // set by health checks
 }
 
 // New returns a balancer for u, which must be valid.
@@ -84,7 +85,7 @@ func (b *Balancer) best(tried []*Target) *Target {
 }
 
 func (t *Target) available() bool {
-	return t.breaker == nil || t.breaker.State() != circuit.Open
+	return !t.down.Load() && (t.breaker == nil || t.breaker.State() != circuit.Open)
 }
 
 // Done releases a target after an attempt that took the given time to produce

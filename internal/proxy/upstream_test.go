@@ -38,7 +38,7 @@ func TestCircuitBreakerShedsLoad(t *testing.T) {
 		backend := &counter{status: tc.upstream}
 		cfg := testConfig(serve(t, backend).URL)
 		cfg.Upstreams[0].CircuitBreaker = &config.CircuitBreaker{Failures: 2, Cooldown: time.Hour}
-		proxy := serve(t, New(fixed(cfg)))
+		proxy := serve(t, New(t.Context(), fixed(cfg)))
 		for range 5 {
 			if got := status(t, "GET", proxy.URL, nil); got != tc.upstream {
 				t.Errorf("got %d, want %d", got, tc.upstream)
@@ -60,7 +60,7 @@ func TestClientDisconnectIsNotAFailure(t *testing.T) {
 	})).URL)
 	cfg.Upstreams[0].CircuitBreaker = &config.CircuitBreaker{Failures: 1, Cooldown: time.Hour}
 	finished := make(chan struct{}, 2)
-	handler := New(fixed(cfg))
+	handler := New(t.Context(), fixed(cfg))
 	proxy := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handler.ServeHTTP(w, r)
 		finished <- struct{}{}
@@ -98,7 +98,7 @@ func TestRetries(t *testing.T) {
 			bad, good := &counter{status: 503}, &counter{status: 200}
 			cfg := testConfig(serve(t, bad).URL, serve(t, good).URL)
 			cfg.Upstreams[0].Retries = tc.retries
-			proxy := serve(t, New(fixed(cfg)))
+			proxy := serve(t, New(t.Context(), fixed(cfg)))
 			if got := status(t, tc.method, proxy.URL, strings.NewReader(tc.body)); got != tc.want {
 				t.Errorf("got %d, want %d", got, tc.want)
 			}
@@ -114,7 +114,7 @@ func TestRetryAfterConnectionError(t *testing.T) {
 	dead.Close()
 	cfg := testConfig(dead.URL, serve(t, &counter{status: 200}).URL)
 	cfg.Upstreams[0].Retries = 1
-	if got := status(t, "GET", serve(t, New(fixed(cfg))).URL, nil); got != 200 {
+	if got := status(t, "GET", serve(t, New(t.Context(), fixed(cfg))).URL, nil); got != 200 {
 		t.Errorf("got %d", got)
 	}
 }
@@ -123,7 +123,7 @@ func TestExhaustedRetriesReturnTheLastAnswer(t *testing.T) {
 	a, b := &counter{status: 503}, &counter{status: 502}
 	cfg := testConfig(serve(t, a).URL, serve(t, b).URL)
 	cfg.Upstreams[0].Retries = 1
-	if got := status(t, "GET", serve(t, New(fixed(cfg))).URL, nil); got != 502 {
+	if got := status(t, "GET", serve(t, New(t.Context(), fixed(cfg))).URL, nil); got != 502 {
 		t.Errorf("got %d", got)
 	}
 	if a.hits.Load() != 1 || b.hits.Load() != 1 {
@@ -137,7 +137,7 @@ func TestReloadKeepsUnchangedUpstreams(t *testing.T) {
 	cfg.Upstreams[0].CircuitBreaker = &config.CircuitBreaker{Failures: 1, Cooldown: time.Hour}
 	var live atomic.Pointer[config.Config]
 	live.Store(cfg)
-	proxy := serve(t, New(live.Load))
+	proxy := serve(t, New(t.Context(), live.Load))
 	status(t, "GET", proxy.URL, nil) // opens the circuit
 
 	// A reload parses the file again, so nothing is shared with the old version.
@@ -156,5 +156,47 @@ func TestReloadKeepsUnchangedUpstreams(t *testing.T) {
 	status(t, "GET", proxy.URL, nil)
 	if got := backend.hits.Load(); got != 2 {
 		t.Errorf("a changed upstream kept its old settings: %d requests", got)
+	}
+}
+
+func TestReloadStopsOldHealthChecks(t *testing.T) {
+	checks := make(chan string, 100)
+	backend := func(name string) string {
+		return serve(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/healthz" {
+				select {
+				case checks <- name:
+				default:
+				}
+			}
+		})).URL
+	}
+	withChecks := func(target string) *config.Config {
+		cfg := testConfig(target)
+		cfg.Upstreams[0].HealthCheck = &config.HealthCheck{Path: "/healthz", Interval: 5 * time.Millisecond, Timeout: time.Second}
+		return cfg
+	}
+	var live atomic.Pointer[config.Config]
+	live.Store(withChecks(backend("old")))
+	proxy := serve(t, New(t.Context(), live.Load))
+	if got := <-checks; got != "old" { // before any request
+		t.Fatalf("got %s", got)
+	}
+
+	live.Store(withChecks(backend("new")))
+	status(t, "GET", proxy.URL, nil)
+	for got := range checks { // skip old checks that were already queued
+		if got == "new" {
+			break
+		}
+	}
+	time.Sleep(20 * time.Millisecond) // an old check may still be in flight
+	for len(checks) > 0 {
+		<-checks
+	}
+	for range 5 {
+		if got := <-checks; got != "new" {
+			t.Errorf("the removed upstream is still being checked")
+		}
 	}
 }

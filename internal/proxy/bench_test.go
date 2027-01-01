@@ -22,7 +22,7 @@ func (d discard) WriteHeader(int)             {}
 // BenchmarkForward measures the proxy's own cost per request, without network.
 func BenchmarkForward(b *testing.B) {
 	payload := bytes.Repeat([]byte("x"), 64<<10)
-	upstream := newUpstream(testConfig("http://upstream").Upstreams[0],
+	upstream := newUpstream(b.Context(), testConfig("http://upstream").Upstreams[0],
 		roundTripFunc(func(*http.Request) (*http.Response, error) {
 			return &http.Response{
 				StatusCode:    http.StatusOK,

@@ -20,6 +20,7 @@ const maxIdlePerTarget = 256
 
 // Handler is the reverse proxy. It is safe for concurrent use.
 type Handler struct {
+	ctx       context.Context // bounds the health checks
 	current   func() *config.Config
 	transport *http.Transport
 	table     atomic.Pointer[table]
@@ -28,9 +29,12 @@ type Handler struct {
 
 // New returns a proxy that follows the configuration returned by current, such
 // as config.Store.Current. Routes and upstreams apply from the next request;
-// timeouts are fixed here, so that reloads keep the connection pool.
-func New(current func() *config.Config) *Handler {
-	return &Handler{current: current, transport: newTransport(current().Timeouts)}
+// timeouts are fixed here, so that reloads keep the connection pool. Health
+// checks run until ctx is done.
+func New(ctx context.Context, current func() *config.Config) *Handler {
+	h := &Handler{ctx: ctx, current: current, transport: newTransport(current().Timeouts)}
+	h.currentTable() // starts the health checks before the first request
+	return h
 }
 
 // currentTable compiles the routing table again when the configuration changed.
@@ -51,11 +55,18 @@ func (h *Handler) currentTable() *table {
 		if old != nil && old.upstreams[u.Name] != nil && reflect.DeepEqual(old.upstreams[u.Name].cfg, u) {
 			upstreams[u.Name] = old.upstreams[u.Name]
 		} else {
-			upstreams[u.Name] = newUpstream(u, h.transport)
+			upstreams[u.Name] = newUpstream(h.ctx, u, h.transport)
 		}
 	}
 	t := newTable(cfg, upstreams)
 	h.table.Store(t)
+	if old != nil {
+		for name, u := range old.upstreams {
+			if upstreams[name] != u {
+				u.stop()
+			}
+		}
+	}
 	return t
 }
 
