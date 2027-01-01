@@ -1,0 +1,12 @@
+/bin/
+/splitline
+*.test
+*.out
+*.prof
+
+# Captured traffic and CA key material must never be committed.
+*.slc
+*.key
+*.pem
+
+.DS_Store
