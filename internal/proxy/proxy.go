@@ -120,6 +120,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "CONNECT is not supported", http.StatusMethodNotAllowed)
 		return
 	}
+	identify(r)
 	table := h.currentTable()
 	route := table.match(r.Host, r.URL.Path)
 	if route == nil {
