@@ -93,18 +93,8 @@ func TestValidateShadow(t *testing.T) {
 	}
 }
 
-func TestValidateIgnoreRules(t *testing.T) {
-	for name, tc := range map[string]struct {
-		rule IgnoreRule
-		want string
-	}{
-		"empty":         {IgnoreRule{}, "path or value is required"},
-		"relative path": {IgnoreRule{Path: "meta/id"}, "must start with /"},
-		"bad glob":      {IgnoreRule{Path: "/meta/[a"}, "syntax error in pattern"},
-		"bad regex":     {IgnoreRule{Value: "("}, "missing closing )"},
-	} {
-		invalid(t, name, func(c *Config) { c.Diff.Ignore[1] = tc.rule }, "diff.ignore[1]: ", tc.want)
-	}
+func TestValidateDiffRules(t *testing.T) {
+	invalid(t, "path", func(c *Config) { c.Diff.Ignore[1] = "/meta/id" }, "diff:\nignore[1]: ")
 }
 
 func TestValidateBalance(t *testing.T) {

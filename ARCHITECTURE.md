@@ -35,9 +35,8 @@ The other CLI commands exist but exit with an error until their phase lands.
 
 - **Strict.** Unknown keys are errors. `Validate` reports every problem at once.
 - **Always valid.** `Load` and `Store` never return an unchecked configuration.
-- **Ignore rules.** `path` is a [`path.Match`](https://pkg.go.dev/path#Match) glob
-  over a slash-separated JSON path, so `*` matches exactly one level. `value` is a
-  regular expression. A rule that sets both matches only when both match.
+- **Diff rules.** The `diff` block and the files for `splitline diff --rules` have
+  the same format. Any path that a diff reports can be pasted into `ignore`.
 - **No self-shadowing.** A route's shadow upstream must differ from its primary,
   otherwise sampled writes would run twice in production.
 

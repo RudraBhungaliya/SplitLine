@@ -35,7 +35,7 @@ func TestValidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "../../testdata/splitline.yaml: valid (2 upstreams, 2 routes, 2 ignore rules)\n"; out != want {
+	if want := "../../testdata/splitline.yaml: valid (2 upstreams, 2 routes)\n"; out != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
 }

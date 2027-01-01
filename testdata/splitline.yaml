@@ -31,8 +31,10 @@ routes:
     upstream: production
 
 diff:
-  ignore:
-    # Drop a field wherever this path glob matches.
-    - path: /meta/*/request_id
-    # Drop any value that looks like an RFC 3339 timestamp.
-    - value: '^\d{4}-\d{2}-\d{2}T'
+  ignore: # paths, where * matches any key or index
+    - $.meta.timestamp
+    - $.items.*.id
+  presets: [uuid, timestamp] # values that differ on every request
+  unordered: [$.tags]
+  latency:
+    max_delta_ms: 200
