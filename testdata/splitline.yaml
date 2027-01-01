@@ -43,3 +43,9 @@ diff:
 recording:
   enabled: false # can be switched while SplitLine runs
   dir: captures
+
+logging:
+  format: json # the default is text
+  access: true # log requests
+  sample_percent: 10 # server errors are always logged
+  headers: [User-Agent]

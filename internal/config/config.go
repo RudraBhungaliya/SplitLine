@@ -27,6 +27,7 @@ type Config struct {
 	Diff      diff.Rules `yaml:"diff"`
 
 	Recording cassette.Recording `yaml:"recording"`
+	Logging   Logging            `yaml:"logging"`
 }
 
 // TLS terminates HTTPS with certificates issued on demand by a local CA, which
@@ -52,6 +53,20 @@ var defaultTimeouts = Timeouts{
 	ResponseHeader: 30 * time.Second,
 	Idle:           90 * time.Second,
 	Shutdown:       15 * time.Second,
+}
+
+// Logging configures the process log and the access log in it. Omitted fields
+// keep the defaults from defaultLogging.
+type Logging struct {
+	Format        string   `yaml:"format"`         // text or json
+	Access        bool     `yaml:"access"`         // write a line for each request
+	SamplePercent float64  `yaml:"sample_percent"` // share of requests to log; server errors always are
+	Headers       []string `yaml:"headers"`        // request headers to include
+	RedactHeaders []string `yaml:"redact_headers"` // of those, the ones whose value is hidden
+}
+
+func defaultLogging() Logging {
+	return Logging{Format: "text", SamplePercent: 100, RedactHeaders: cassette.DefaultRedact().Headers}
 }
 
 // Values of Shadowing.Drop.
@@ -157,7 +172,7 @@ func parse(data []byte) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true) // a misspelled key must fail, not be silently ignored
 
-	cfg := Config{Timeouts: defaultTimeouts, Shadowing: defaultShadowing, Recording: cassette.DefaultRecording()}
+	cfg := Config{Timeouts: defaultTimeouts, Shadowing: defaultShadowing, Recording: cassette.DefaultRecording(), Logging: defaultLogging()}
 	if err := dec.Decode(&cfg); errors.Is(err, io.EOF) {
 		return nil, errors.New("configuration is empty")
 	} else if err != nil {

@@ -49,10 +49,11 @@ func (h *Handler) Stats() Stats {
 	return s
 }
 
-// statusWriter remembers the status that the client got.
+// statusWriter remembers the status and size of what the client got.
 type statusWriter struct {
 	http.ResponseWriter
 	status int
+	bytes  int64
 }
 
 // Unwrap lets http.ResponseController flush and hijack.
@@ -69,7 +70,9 @@ func (w *statusWriter) Write(p []byte) (int, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
 	}
-	return w.ResponseWriter.Write(p)
+	n, err := w.ResponseWriter.Write(p)
+	w.bytes += int64(n)
+	return n, err
 }
 
 // result returns the final status. complete tells whether the handler returned

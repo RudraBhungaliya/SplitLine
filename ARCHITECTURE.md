@@ -27,6 +27,7 @@ client ──▶ proxy ──▶ balancer / circuit ──▶ primary upstream
 | Recording | `internal/cassette` | Done |
 | Replay | `internal/replay` | Done |
 | Metrics and health endpoints | `internal/metrics` | Done |
+| Access log, request IDs | `internal/proxy` | Done |
 | Terminal dashboard | `internal/tui` | Planned |
 
 ## Configuration
@@ -55,7 +56,7 @@ It also checks the content every 2 seconds, because fsnotify can miss changes on
 macOS. Events make a reload prompt; the check guarantees it.
 
 Routes, upstreams and diff rules apply from the next request. `listen`, `admin`,
-`tls`, `timeouts` and `shadowing` are read once at startup; changing them logs a warning.
+`tls`, `timeouts`, `shadowing` and `logging.format` are read once at startup; changing them logs a warning.
 
 ## Proxy
 
@@ -237,6 +238,21 @@ keep them off public addresses.
 
 The proxy counts with atomics, and `internal/metrics` reads them when Prometheus
 asks.
+
+## Logging and tracing
+
+`logging.format` is `text` or `json`, and logs go to standard error. With
+`logging.access: true`, each request gets a line with its status, size and
+duration. `sample_percent` thins these out, but server errors are always logged.
+
+The query string is never logged, because it may hold secrets. `headers` selects
+request headers to include; credentials such as `Authorization` and `Cookie` are
+redacted. Setting `redact_headers` replaces that list.
+
+Every request has an `X-Request-ID`, created unless the client sent one. The
+primary, the shadow copy and the logs share it. A W3C `traceparent` is passed on
+to both, but never created: its sampling flag would switch tracing off, or force
+it, in every service behind SplitLine.
 
 ## TLS
 
