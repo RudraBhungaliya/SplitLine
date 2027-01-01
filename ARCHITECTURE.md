@@ -28,7 +28,7 @@ client ──▶ proxy ──▶ balancer / circuit ──▶ primary upstream
 | Replay | `internal/replay` | Done |
 | Metrics and health endpoints | `internal/metrics` | Done |
 | Access log, request IDs | `internal/proxy` | Done |
-| Terminal dashboard | `internal/tui` | Planned |
+| Terminal dashboard | `internal/tui` | Done |
 
 ## Configuration
 
@@ -253,6 +253,16 @@ Every request has an `X-Request-ID`, created unless the client sent one. The
 primary, the shadow copy and the logs share it. A W3C `traceparent` is passed on
 to both, but never created: its sampling flag would switch tracing off, or force
 it, in every service behind SplitLine.
+
+## Dashboard
+
+`splitline up --tui` shows request rates, latency percentiles, circuits, the
+shadow queue, drops and the latest drifts. Rates and percentiles cover the last
+10 seconds. Percentiles come from histogram buckets and are at most 19% too high.
+
+`q` or Ctrl+C closes the dashboard and stops the proxy gracefully. The screen
+shows only the last log lines; add `2> splitline.log` to keep all of them. If the
+dashboard itself fails, the proxy keeps running.
 
 ## TLS
 
