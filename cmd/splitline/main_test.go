@@ -48,3 +48,18 @@ func TestValidateRejectsBadConfig(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// The exact command lines listed in CLAUDE.md must parse, and must not report
+// success before they do anything.
+func TestPlannedCommands(t *testing.T) {
+	for _, line := range []string{
+		"up -c splitline.yaml",
+		"ca init",
+		"replay -f capture.slc --target http://localhost:8081 --rate 10x",
+		"diff -a primary.json -b shadow.json --rules rules.yaml",
+	} {
+		if _, err := run(t, strings.Fields(line)...); err == nil || !strings.Contains(err.Error(), "not implemented yet") {
+			t.Errorf("%s: got %v", line, err)
+		}
+	}
+}
