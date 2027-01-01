@@ -6,8 +6,6 @@ import (
 	"context"
 	"net"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"sync/atomic"
 	"time"
 
@@ -79,26 +77,5 @@ func newTransport(t config.Timeouts) *http.Transport {
 		// Pass bodies through untouched: the transport would otherwise ask for
 		// gzip on its own and hand the client a decompressed body.
 		DisableCompression: true,
-	}
-}
-
-func newUpstream(u config.Upstream, transport http.RoundTripper) http.Handler {
-	targets := make([]*url.URL, len(u.Targets))
-	for i, target := range u.Targets {
-		targets[i], _ = url.Parse(target) // config.Validate has already parsed it
-	}
-	var next atomic.Uint64
-	return &httputil.ReverseProxy{
-		Transport:    transport,
-		ErrorHandler: handleError,
-		BufferPool:   copyBuffers,
-		Rewrite: func(r *httputil.ProxyRequest) {
-			// ReverseProxy drops query parameters that Go cannot parse. Forward
-			// the original, so upstreams see what the client sent.
-			r.Out.URL.RawQuery = r.In.URL.RawQuery
-			r.SetURL(targets[(next.Add(1)-1)%uint64(len(targets))])
-			r.Out.Host = r.In.Host
-			r.SetXForwarded()
-		},
 	}
 }
