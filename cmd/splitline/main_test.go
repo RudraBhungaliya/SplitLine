@@ -54,12 +54,21 @@ func TestValidateRejectsBadConfig(t *testing.T) {
 func TestPlannedCommands(t *testing.T) {
 	for _, line := range []string{
 		"up -c splitline.yaml",
-		"ca init",
 		"replay -f capture.slc --target http://localhost:8081 --rate 10x",
 		"diff -a primary.json -b shadow.json --rules rules.yaml",
 	} {
 		if _, err := run(t, strings.Fields(line)...); err == nil || !strings.Contains(err.Error(), "not implemented yet") {
 			t.Errorf("%s: got %v", line, err)
 		}
+	}
+}
+
+func TestCAInit(t *testing.T) {
+	dir := t.TempDir()
+	if out, err := run(t, "ca", "init", "--dir", dir); err != nil || !strings.Contains(out, filepath.Join(dir, "ca.pem")) {
+		t.Fatalf("got %q, %v", out, err)
+	}
+	if _, err := run(t, "ca", "init", "--dir", dir); err == nil {
+		t.Error("a second run must not replace the CA")
 	}
 }
