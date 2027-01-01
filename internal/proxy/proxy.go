@@ -3,6 +3,7 @@
 package proxy
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -40,6 +41,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no route matches this request", http.StatusNotFound)
 		return
 	}
+	if route.timeout > 0 {
+		ctx, cancel := context.WithTimeout(r.Context(), route.timeout)
+		defer cancel()
+		r = r.WithContext(ctx)
+	}
 	route.upstream.ServeHTTP(w, r)
 }
 
@@ -67,7 +73,8 @@ func newUpstream(u config.Upstream, transport http.RoundTripper) http.Handler {
 	}
 	var next atomic.Uint64
 	return &httputil.ReverseProxy{
-		Transport: transport,
+		Transport:    transport,
+		ErrorHandler: handleError,
 		Rewrite: func(r *httputil.ProxyRequest) {
 			// ReverseProxy drops query parameters that Go cannot parse. Forward
 			// the original, so upstreams see what the client sent.
