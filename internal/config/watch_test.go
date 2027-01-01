@@ -102,3 +102,25 @@ func TestWatchKubernetesSymlinkSwap(t *testing.T) {
 	}
 	waitForListen(t, s, ":8002")
 }
+
+func TestNeedsRestart(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*Config)
+		want   bool
+	}{
+		"nothing":  {func(*Config) {}, false},
+		"routes":   {func(c *Config) { c.Routes = nil }, false},
+		"listen":   {func(c *Config) { c.Listen = ":1" }, true},
+		"timeouts": {func(c *Config) { c.Timeouts.Idle++ }, true},
+		"tls path": {func(c *Config) { c.TLS = &TLS{CACert: "other"} }, true},
+		"tls off":  {func(c *Config) { c.TLS = nil }, true},
+	} {
+		base := Config{Listen: ":80", TLS: &TLS{CACert: "ca"}, Routes: []Route{{}}}
+		changed := base
+		changed.TLS = &TLS{CACert: "ca"} // equal content behind another pointer
+		tc.change(&changed)
+		if got := needsRestart(&base, &changed); got != tc.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}

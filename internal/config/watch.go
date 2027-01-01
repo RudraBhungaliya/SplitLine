@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"path/filepath"
+	"reflect"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -35,10 +36,14 @@ func (s *Store) Watch(ctx context.Context) error {
 
 	var settled <-chan time.Time
 	reload := func() {
+		old := s.Current()
 		if changed, err := s.reload(); err != nil {
 			slog.Error("config reload failed, keeping the previous configuration", "error", err)
 		} else if changed {
 			slog.Info("config reloaded", "path", s.path)
+			if needsRestart(old, s.Current()) {
+				slog.Warn("changes to listen, tls and timeouts apply after a restart")
+			}
 		}
 	}
 	for {
@@ -61,4 +66,9 @@ func (s *Store) Watch(ctx context.Context) error {
 			slog.Warn("config watcher error", "error", err)
 		}
 	}
+}
+
+// needsRestart reports whether a setting changed that is only read at startup.
+func needsRestart(old, new *Config) bool {
+	return old.Listen != new.Listen || old.Timeouts != new.Timeouts || !reflect.DeepEqual(old.TLS, new.TLS)
 }
