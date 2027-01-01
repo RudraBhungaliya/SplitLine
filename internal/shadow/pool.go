@@ -19,14 +19,21 @@ type Pool struct {
 	cfg   config.Shadowing
 	queue chan *job
 
-	sent, failed, queueFull atomic.Int64
+	buffers sync.Pool // of *bytes.Buffer
+
+	sent, failed, queueFull, tooLarge, incomplete atomic.Int64
 }
+
+// maxPooledBuffer keeps one large upload from pinning its memory in the pool.
+const maxPooledBuffer = 64 << 10
 
 // Stats counts what happened to the copies since the start.
 type Stats struct {
-	Sent      int64 // answered, with any status
-	Failed    int64 // no complete response
-	QueueFull int64 // dropped because the workers could not keep up
+	Sent       int64 // answered, with any status
+	Failed     int64 // no complete response
+	QueueFull  int64 // dropped because the workers could not keep up
+	TooLarge   int64 // skipped for exceeding max_body_bytes
+	Incomplete int64 // skipped because the primary did not read the whole body
 }
 
 // job is one request copy that is ready to send.
@@ -40,6 +47,7 @@ type job struct {
 // then are discarded.
 func NewPool(ctx context.Context, cfg config.Shadowing) *Pool {
 	p := &Pool{cfg: cfg, queue: make(chan *job, cfg.Queue)}
+	p.buffers.New = func() any { return new(bytes.Buffer) }
 	for range cfg.Workers {
 		go p.work(ctx)
 	}
@@ -48,7 +56,25 @@ func NewPool(ctx context.Context, cfg config.Shadowing) *Pool {
 
 // Stats returns the current counts.
 func (p *Pool) Stats() Stats {
-	return Stats{Sent: p.sent.Load(), Failed: p.failed.Load(), QueueFull: p.queueFull.Load()}
+	return Stats{
+		Sent:       p.sent.Load(),
+		Failed:     p.failed.Load(),
+		QueueFull:  p.queueFull.Load(),
+		TooLarge:   p.tooLarge.Load(),
+		Incomplete: p.incomplete.Load(),
+	}
+}
+
+// release returns the body buffer of a finished or dropped job.
+func (p *Pool) release(j *job) {
+	if j.body == nil {
+		return
+	}
+	if j.body.Cap() <= maxPooledBuffer {
+		j.body.Reset()
+		p.buffers.Put(j.body)
+	}
+	j.body = nil
 }
 
 // submit queues j. If the queue is full, it drops either j or the oldest queued
@@ -62,11 +88,13 @@ func (p *Pool) submit(j *job) {
 		}
 		if p.cfg.Drop == config.DropNewest {
 			p.queueFull.Add(1)
+			p.release(j)
 			return
 		}
 		select {
-		case <-p.queue:
+		case oldest := <-p.queue:
 			p.queueFull.Add(1)
+			p.release(oldest)
 		default: // a worker just made room
 		}
 	}
@@ -83,6 +111,7 @@ func (p *Pool) work(ctx context.Context) {
 			} else {
 				p.failed.Add(1)
 			}
+			p.release(j)
 		}
 	}
 }
