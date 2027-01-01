@@ -1,0 +1,2 @@
+1 difference
+~ body $.total: 2 → 3

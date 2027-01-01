@@ -1,0 +1,82 @@
+{
+  "match": false,
+  "differences": [
+    {
+      "part": "status",
+      "kind": "changed",
+      "primary": 200,
+      "shadow": 500
+    },
+    {
+      "part": "header",
+      "path": "Content-Type",
+      "kind": "changed",
+      "primary": "application/json",
+      "shadow": "text/json"
+    },
+    {
+      "part": "header",
+      "path": "X-Cache",
+      "kind": "missing",
+      "primary": "hit"
+    },
+    {
+      "part": "header",
+      "path": "X-Debug",
+      "kind": "extra",
+      "shadow": "1"
+    },
+    {
+      "part": "body",
+      "path": "$.address.city",
+      "kind": "changed",
+      "primary": "Paris",
+      "shadow": "Lyon"
+    },
+    {
+      "part": "body",
+      "path": "$.address[\"geo.lat\"]",
+      "kind": "extra",
+      "shadow": 45.7
+    },
+    {
+      "part": "body",
+      "path": "$.email",
+      "kind": "missing"
+    },
+    {
+      "part": "body",
+      "path": "$.id",
+      "kind": "type",
+      "primary": 7,
+      "shadow": "7"
+    },
+    {
+      "part": "body",
+      "path": "$.name",
+      "kind": "changed",
+      "primary": "Ada",
+      "shadow": "Ada <b>"
+    },
+    {
+      "part": "body",
+      "path": "$.roles.1",
+      "kind": "missing",
+      "primary": "dev"
+    },
+    {
+      "part": "latency",
+      "path": "max_delta_ms",
+      "kind": "changed",
+      "primary": 12,
+      "shadow": 95.5
+    },
+    {
+      "part": "latency",
+      "path": "max_ratio",
+      "kind": "changed",
+      "primary": 12,
+      "shadow": 95.5
+    }
+  ]
+}

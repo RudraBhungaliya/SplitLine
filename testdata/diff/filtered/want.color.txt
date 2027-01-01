@@ -1,0 +1,2 @@
+1 difference
+[33m~ body $.total: 2 → 3[0m
