@@ -19,8 +19,8 @@ client ──▶ proxy ──▶ balancer / circuit ──▶ primary upstream
 | Part | Package | State |
 | --- | --- | --- |
 | Configuration and hot reload | `internal/config` | Done |
-| CLI: `validate`, `version` | `cmd/splitline` | Done |
-| Proxy, dynamic TLS | `internal/proxy`, `internal/tlsutil` | Phase 2 |
+| CLI: `up`, `validate`, `ca init`, `version` | `cmd/splitline` | Done |
+| Proxy, dynamic TLS | `internal/proxy`, `internal/tlsutil` | Done |
 | Load balancing, circuit breaker | `internal/balancer`, `internal/circuit` | Phase 3 |
 | Traffic shadowing | `internal/shadow` | Phase 4 |
 | Response diffing | `internal/diff` | Phase 5 |
@@ -54,6 +54,54 @@ file is broken, it logs the error and keeps the previous configuration.
 
 It also checks the content every 2 seconds, because fsnotify can miss changes on
 macOS. Events make a reload prompt; the check guarantees it.
+
+Routes, upstreams and diff rules apply from the next request. `listen`, `tls` and
+`timeouts` are read once at startup; changing them logs a warning.
+
+## Proxy
+
+`internal/proxy` wraps the standard library's `httputil.ReverseProxy`, which
+strips hop-by-hop headers and relays streams, trailers and WebSocket upgrades.
+
+- **Routing.** A route with a matching `host` beats any-host routes, then the
+  longest `path_prefix` wins. Prefixes match whole segments: `/api` covers
+  `/api/users`, not `/apiary`.
+- **Transparency.** The client's `Host`, path escaping, query and body encoding
+  reach the upstream unchanged.
+- **Forwarding headers.** Client-sent `X-Forwarded-*` and `Forwarded` headers are
+  replaced, because anyone can forge them. Behind another load balancer,
+  upstreams therefore see that balancer's address as the client.
+- **Protocols.** Clients may use HTTP/1.1 or HTTP/2, with or without TLS.
+  Upstreams use HTTP/1.1, or HTTP/2 when an `https` target negotiates it.
+- **Errors.** Timeouts return 504, other upstream failures 502. If a response
+  fails midway, the connection is broken so the client can tell.
+- **Shutdown.** SIGINT or SIGTERM closes the listener and lets running requests
+  finish for `timeouts.shutdown`. A second signal stops immediately.
+
+| Timeout | Default | Bounds |
+| --- | --- | --- |
+| `timeouts.read_header` | 10s | Client sending its request headers |
+| `timeouts.connect` | 5s | Connecting to an upstream; separately, its TLS handshake |
+| `timeouts.response_header` | 30s | Upstream starting to respond |
+| `timeouts.idle` | 90s | Unused keep-alive connections |
+| `timeouts.shutdown` | 15s | Draining after a stop signal |
+| `routes[].timeout` | none | The whole exchange; leave unset for streams and WebSockets |
+
+## TLS
+
+`splitline ca init` creates a root CA. With these settings, `up` serves HTTPS:
+
+```yaml
+tls:
+  ca_cert: ca.pem # relative to the working directory
+  ca_key: ca.key
+```
+
+`tlsutil.Issuer` signs a seven-day certificate for each SNI host name on first
+use and renews it a day before expiry. Certificates and their keys stay in
+memory. At most 1,024 are cached, because clients choose the names. Only clients
+that trust `ca.pem` accept them, so this suits internal traffic and testing, not
+public visitors.
 
 ## Dependencies
 
