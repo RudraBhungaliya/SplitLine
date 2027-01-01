@@ -13,8 +13,10 @@ type DiffResult struct {
 type Part string
 
 const (
-	PartStatus Part = "status"
-	PartBody   Part = "body"
+	PartStatus  Part = "status"
+	PartHeader  Part = "header"
+	PartBody    Part = "body"
+	PartLatency Part = "latency" // values are milliseconds
 )
 
 // Kind is the way in which two values differ.
@@ -31,7 +33,8 @@ const (
 type Difference struct {
 	Part Part `json:"part"`
 	// Path locates a body value, such as $.items.0.id. Keys that are not plain
-	// words are quoted: $["a.b"].
+	// words are quoted: $["a.b"]. For a header it is the name, and for latency
+	// the limit that was exceeded.
 	Path    string `json:"path,omitempty"`
 	Kind    Kind   `json:"kind"`
 	Primary any    `json:"primary,omitempty"`

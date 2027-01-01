@@ -7,10 +7,12 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/RudraBhungaliya/SplitLine/pkg/api"
 )
@@ -22,8 +24,10 @@ const (
 
 // Response is one side of a comparison.
 type Response struct {
-	Status int
-	Body   []byte
+	Status  int
+	Header  http.Header
+	Body    []byte
+	Latency time.Duration
 }
 
 // Comparer compares responses, leaving out what its rules expect. The zero value
@@ -32,6 +36,9 @@ type Comparer struct {
 	ignore    []pattern
 	unordered []pattern
 	masks     []*regexp.Regexp
+
+	ignoreHeaders map[string]bool // canonical names
+	latency       Latency
 }
 
 // Compare reports how shadow deviates from primary.
@@ -40,7 +47,9 @@ func (c *Comparer) Compare(primary, shadow Response) api.DiffResult {
 	if primary.Status != shadow.Status {
 		r.add(api.Difference{Part: api.PartStatus, Kind: api.KindChanged, Primary: primary.Status, Shadow: shadow.Status})
 	}
+	r.compareHeaders(primary.Header, shadow.Header)
 	r.compareBodies(primary.Body, shadow.Body)
+	r.compareLatency(primary.Latency, shadow.Latency)
 	r.result.Match = len(r.result.Differences) == 0
 	return r.result
 }

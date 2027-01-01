@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"regexp"
 	"strings"
@@ -25,6 +26,16 @@ type Rules struct {
 	Presets []string `yaml:"presets"`
 	// Unordered lists the paths of arrays whose order does not matter.
 	Unordered []string `yaml:"unordered"`
+	// IgnoreHeaders adds to the headers that are never compared.
+	IgnoreHeaders []string `yaml:"ignore_headers"`
+	Latency       Latency  `yaml:"latency"`
+}
+
+// Latency limits how much slower the shadow may be. Exceeding either limit is a
+// difference. Zero disables a limit.
+type Latency struct {
+	MaxDeltaMS float64 `yaml:"max_delta_ms"` // shadow minus primary
+	MaxRatio   float64 `yaml:"max_ratio"`    // shadow divided by primary
 }
 
 var presets = map[string]*regexp.Regexp{
@@ -54,8 +65,18 @@ func LoadRules(path string) (*Comparer, error) {
 
 // Compile checks the rules and reports every problem.
 func (r Rules) Compile() (*Comparer, error) {
-	c := &Comparer{}
+	c := &Comparer{latency: r.Latency, ignoreHeaders: make(map[string]bool)}
 	var errs []error
+	for _, name := range r.IgnoreHeaders {
+		c.ignoreHeaders[http.CanonicalHeaderKey(name)] = true
+	}
+	// Written as negations so that NaN is rejected too.
+	if d := r.Latency.MaxDeltaMS; !(d >= 0) {
+		errs = append(errs, fmt.Errorf("latency: max_delta_ms %v must not be negative", d))
+	}
+	if q := r.Latency.MaxRatio; q != 0 && !(q >= 1) {
+		errs = append(errs, fmt.Errorf("latency: max_ratio %v must be at least 1", q))
+	}
 	patterns := func(field string, sources []string) (compiled []pattern) {
 		for i, source := range sources {
 			p, err := parsePattern(source)
