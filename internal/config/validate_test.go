@@ -1,6 +1,7 @@
 package config
 
 import (
+	"math"
 	"strings"
 	"testing"
 )
@@ -51,6 +52,24 @@ func TestValidateUpstreams(t *testing.T) {
 	invalid(t, "no targets", func(c *Config) { c.Upstreams[0].Targets = nil }, "upstreams[0]: at least one target")
 	for _, target := range []string{"", "127.0.0.1:80", "localhost:80", "ftp://host", "http://", "http://:80", "http://a b"} {
 		invalid(t, "target "+target, func(c *Config) { c.Upstreams[0].Targets[1] = target }, "upstreams[0].targets[1]: ")
+	}
+}
+
+func TestValidateRoutes(t *testing.T) {
+	invalid(t, "none", func(c *Config) { c.Routes = nil }, "routes: at least one")
+	invalid(t, "relative prefix", func(c *Config) { c.Routes[0].PathPrefix = "api" }, "routes[0]: path_prefix")
+	invalid(t, "unknown upstream", func(c *Config) { c.Routes[1].Upstream = "nope" }, `routes[1]: unknown upstream "nope"`)
+	invalid(t, "duplicate", func(c *Config) {
+		c.Routes[0].Host, c.Routes[1].Host = "Example.com", "example.com"
+		c.Routes[1].PathPrefix = c.Routes[0].PathPrefix
+	}, "routes[1]: duplicate")
+}
+
+func TestValidateShadow(t *testing.T) {
+	invalid(t, "unknown upstream", func(c *Config) { c.Routes[0].Shadow.Upstream = "nope" }, `routes[0].shadow: unknown upstream "nope"`)
+	invalid(t, "same as primary", func(c *Config) { c.Routes[0].Shadow.Upstream = "production" }, "must differ from the primary")
+	for _, p := range []float64{-1, 0, 100.5, math.NaN()} {
+		invalid(t, "sample", func(c *Config) { c.Routes[0].Shadow.SamplePercent = p }, "routes[0].shadow: sample_percent")
 	}
 }
 

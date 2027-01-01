@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // Validate reports every problem in the configuration, not only the first.
@@ -13,6 +14,7 @@ func (c *Config) Validate() error {
 	return errors.Join(
 		c.validateListen(),
 		c.validateUpstreams(),
+		c.validateRoutes(),
 	)
 }
 
@@ -63,4 +65,45 @@ func validateTarget(target string) error {
 		return fmt.Errorf("%q must be an absolute http or https URL", target)
 	}
 	return nil
+}
+
+func (c *Config) validateRoutes() error {
+	if len(c.Routes) == 0 {
+		return errors.New("routes: at least one is required")
+	}
+	upstreams := make(map[string]bool)
+	for _, u := range c.Upstreams {
+		upstreams[u.Name] = true
+	}
+	var errs []error
+	seen := make(map[string]bool)
+	for i, r := range c.Routes {
+		at := fmt.Sprintf("routes[%d]", i)
+		if !strings.HasPrefix(r.PathPrefix, "/") {
+			errs = append(errs, fmt.Errorf("%s: path_prefix %q must start with /", at, r.PathPrefix))
+		}
+		key := strings.ToLower(r.Host) + r.PathPrefix
+		if seen[key] {
+			errs = append(errs, fmt.Errorf("%s: duplicate host and path_prefix %q", at, key))
+		}
+		seen[key] = true
+
+		if !upstreams[r.Upstream] {
+			errs = append(errs, fmt.Errorf("%s: unknown upstream %q", at, r.Upstream))
+		}
+		if r.Shadow == nil {
+			continue
+		}
+		if !upstreams[r.Shadow.Upstream] {
+			errs = append(errs, fmt.Errorf("%s.shadow: unknown upstream %q", at, r.Shadow.Upstream))
+		} else if r.Shadow.Upstream == r.Upstream {
+			// Shadowing to the primary would run every sampled write twice.
+			errs = append(errs, fmt.Errorf("%s.shadow: upstream must differ from the primary %q", at, r.Upstream))
+		}
+		// Written as a negation so that NaN is rejected too.
+		if p := r.Shadow.SamplePercent; !(p > 0 && p <= 100) {
+			errs = append(errs, fmt.Errorf("%s.shadow: sample_percent %v must be above 0 and at most 100", at, p))
+		}
+	}
+	return errors.Join(errs...)
 }
