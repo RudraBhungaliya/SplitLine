@@ -123,7 +123,17 @@ type Route struct {
 type Shadow struct {
 	Upstream      string  `yaml:"upstream"`
 	SamplePercent float64 `yaml:"sample_percent"`
+
+	// MatchHeaders restricts shadowing to requests that carry all these values.
+	MatchHeaders map[string]string `yaml:"match_headers"`
+	// SetHeaders is added to the copy only, never to the primary request.
+	SetHeaders map[string]string `yaml:"set_headers"`
+	// MaxBodyBytes skips requests with a larger body. Zero means
+	// defaultMaxBodyBytes.
+	MaxBodyBytes int64 `yaml:"max_body_bytes"`
 }
+
+const defaultMaxBodyBytes = 1 << 20
 
 // Diff configures how primary and shadow responses are compared.
 type Diff struct {
@@ -164,6 +174,11 @@ func parse(data []byte) (*Config, error) {
 		return nil, errors.New("only one YAML document is allowed")
 	} else if !errors.Is(err, io.EOF) {
 		return nil, err
+	}
+	for _, r := range cfg.Routes {
+		if r.Shadow != nil && r.Shadow.MaxBodyBytes == 0 {
+			r.Shadow.MaxBodyBytes = defaultMaxBodyBytes
+		}
 	}
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)

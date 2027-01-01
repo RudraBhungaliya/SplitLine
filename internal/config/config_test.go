@@ -18,7 +18,7 @@ func TestLoadSample(t *testing.T) {
 	if cfg.Listen != ":8080" || len(cfg.Upstreams) != 2 || len(cfg.Routes) != 2 || len(cfg.Diff.Ignore) != 2 {
 		t.Errorf("unexpected config: %+v", cfg)
 	}
-	if s := cfg.Routes[0].Shadow; s == nil || s.Upstream != "staging" || s.SamplePercent != 25 {
+	if s := cfg.Routes[0].Shadow; s == nil || s.Upstream != "staging" || s.SamplePercent != 25 || s.MaxBodyBytes != defaultMaxBodyBytes {
 		t.Errorf("unexpected shadow: %+v", s)
 	}
 	if u := cfg.Upstreams[0]; u.Balance != EWMA || u.Retries != 1 || *u.CircuitBreaker != (CircuitBreaker{5, 10 * time.Second}) ||

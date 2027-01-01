@@ -188,6 +188,28 @@ func (c *Config) validateRoutes() error {
 		if p := r.Shadow.SamplePercent; !(p > 0 && p <= 100) {
 			errs = append(errs, fmt.Errorf("%s.shadow: sample_percent %v must be above 0 and at most 100", at, p))
 		}
+		if r.Shadow.MaxBodyBytes < 0 {
+			errs = append(errs, fmt.Errorf("%s.shadow: max_body_bytes must not be negative", at))
+		}
+		errs = append(errs,
+			validateHeaders(at+".shadow.match_headers", r.Shadow.MatchHeaders),
+			validateHeaders(at+".shadow.set_headers", r.Shadow.SetHeaders))
+	}
+	return errors.Join(errs...)
+}
+
+var headerName = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
+
+func validateHeaders(at string, headers map[string]string) error {
+	var errs []error
+	for name, value := range headers {
+		// Go keeps Host apart from the other headers, so it would have no effect.
+		if !headerName.MatchString(name) || strings.EqualFold(name, "Host") {
+			errs = append(errs, fmt.Errorf("%s: header name %q is not allowed", at, name))
+		}
+		if strings.ContainsAny(value, "\r\n\x00") {
+			errs = append(errs, fmt.Errorf("%s: the value of %s contains a line break or NUL", at, name))
+		}
 	}
 	return errors.Join(errs...)
 }
