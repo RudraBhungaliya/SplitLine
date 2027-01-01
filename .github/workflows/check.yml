@@ -20,3 +20,22 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make check
+
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose up --build --detach
+      - name: Production answers, and staging's bug is found
+        run: |
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://localhost:9090/readyz
+          for i in $(seq 20); do curl -fsS --retry 5 --retry-all-errors http://localhost:8080/ | grep '"price":10'; done
+          sleep 2
+          curl -fsS http://localhost:9090/metrics | grep -F 'splitline_diff_responses_total{result="drift"} 20'
+          docker compose run --rm splitline version
+      - run: docker compose stop && docker compose logs splitline | grep 'body $.price changed (20)'
+      - if: failure()
+        run: docker compose logs
