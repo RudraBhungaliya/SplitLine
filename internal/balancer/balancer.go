@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"github.com/RudraBhungaliya/SplitLine/internal/config"
 )
@@ -17,17 +18,20 @@ var ErrUnavailable = errors.New("no target is available")
 // concurrent use.
 type Balancer struct {
 	targets []*Target
+	ewma    bool
 	next    atomic.Uint64
 }
 
 // Target is one backend server.
 type Target struct {
-	URL *url.URL
+	URL     *url.URL
+	waiting atomic.Int64 // attempts without response headers yet
+	latency latency
 }
 
 // New returns a balancer for u, which must be valid.
 func New(u config.Upstream) *Balancer {
-	b := &Balancer{}
+	b := &Balancer{ewma: u.Balance == config.EWMA}
 	for _, target := range u.Targets {
 		parsed, _ := url.Parse(target) // config.Validate has already parsed it
 		b.targets = append(b.targets, &Target{URL: parsed})
@@ -35,14 +39,47 @@ func New(u config.Upstream) *Balancer {
 	return b
 }
 
-// Pick chooses a target that is not in tried.
+// Pick chooses a target that is not in tried. Every picked target must be
+// released with Done or Cancel.
 func (b *Balancer) Pick(tried []*Target) (*Target, error) {
+	t := b.best(tried)
+	if t == nil {
+		return nil, ErrUnavailable
+	}
+	t.waiting.Add(1)
+	return t, nil
+}
+
+func (b *Balancer) best(tried []*Target) *Target {
+	var best *Target
+	var bestCost float64
+	// Starting at the next target in turn also breaks ties between equal costs.
 	start := b.next.Add(1) - 1
 	for i := range uint64(len(b.targets)) {
 		t := b.targets[(start+i)%uint64(len(b.targets))]
-		if !slices.Contains(tried, t) {
-			return t, nil
+		if slices.Contains(tried, t) {
+			continue
+		}
+		if !b.ewma {
+			return t
+		}
+		if cost := t.latency.cost(t.waiting.Load()); best == nil || cost < bestCost {
+			best, bestCost = t, cost
 		}
 	}
-	return nil, ErrUnavailable
+	return best
 }
+
+// Done releases a target after an attempt that took the given time to produce
+// response headers or an error.
+func (t *Target) Done(took time.Duration, ok bool) {
+	t.waiting.Add(-1)
+	if !ok {
+		took = max(took, failurePenalty)
+	}
+	t.latency.observe(took)
+}
+
+// Cancel releases a target whose attempt says nothing about its health, such as
+// one that the client abandoned.
+func (t *Target) Cancel() { t.waiting.Add(-1) }
