@@ -20,6 +20,7 @@ func testConfig(targets ...string) *config.Config {
 			ReadHeader: 5 * time.Second, Connect: 5 * time.Second, ResponseHeader: 5 * time.Second,
 			Idle: 5 * time.Second, Shutdown: 5 * time.Second,
 		},
+		Shadowing: config.Shadowing{Workers: 4, Queue: 64, Drop: config.DropNewest, MaxMemory: 1 << 20, Timeout: 5 * time.Second},
 		Upstreams: []config.Upstream{{Name: "primary", Targets: targets}},
 		Routes:    []config.Route{{PathPrefix: "/", Upstream: "primary"}},
 	}

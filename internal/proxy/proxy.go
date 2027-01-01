@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/RudraBhungaliya/SplitLine/internal/config"
+	"github.com/RudraBhungaliya/SplitLine/internal/shadow"
 )
 
 // maxIdlePerTarget replaces the standard library's limit of 2, which would
@@ -20,22 +21,32 @@ const maxIdlePerTarget = 256
 
 // Handler is the reverse proxy. It is safe for concurrent use.
 type Handler struct {
-	ctx       context.Context // bounds the health checks
+	ctx       context.Context // bounds background work
 	current   func() *config.Config
 	transport *http.Transport
+	shadows   *shadow.Pool
 	table     atomic.Pointer[table]
 	rebuild   sync.Mutex // held while replacing table
 }
 
 // New returns a proxy that follows the configuration returned by current, such
 // as config.Store.Current. Routes and upstreams apply from the next request;
-// timeouts are fixed here, so that reloads keep the connection pool. Health
-// checks run until ctx is done.
+// timeouts and shadow limits are fixed here, so that reloads keep the connection
+// pool and the shadow queue. Health checks and shadow workers run until ctx is
+// done.
 func New(ctx context.Context, current func() *config.Config) *Handler {
-	h := &Handler{ctx: ctx, current: current, transport: newTransport(current().Timeouts)}
+	h := &Handler{
+		ctx:       ctx,
+		current:   current,
+		transport: newTransport(current().Timeouts),
+		shadows:   shadow.NewPool(ctx, current().Shadowing),
+	}
 	h.currentTable() // starts the health checks before the first request
 	return h
 }
+
+// ShadowStats returns what happened to the shadow copies so far.
+func (h *Handler) ShadowStats() shadow.Stats { return h.shadows.Stats() }
 
 // currentTable compiles the routing table again when the configuration changed.
 func (h *Handler) currentTable() *table {
@@ -79,6 +90,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if route == nil {
 		http.Error(w, "no route matches this request", http.StatusNotFound)
 		return
+	}
+	if route.shadow != nil {
+		// Deferred, so that an aborted response does not lose the copy.
+		defer h.shadows.Tee(r, route.shadow, route.shadowTo).Submit()
 	}
 	if route.timeout > 0 {
 		ctx, cancel := context.WithTimeout(r.Context(), route.timeout)
