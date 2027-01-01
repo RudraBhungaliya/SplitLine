@@ -42,6 +42,15 @@ type Comparer struct {
 
 	ignoreHeaders map[string]bool // canonical names
 	latency       Latency
+	wildcard      string // empty disables it
+}
+
+// WithWildcard returns a comparer for which a primary value of exactly this text
+// equals anything. Recordings use it for values that were redacted.
+func (c *Comparer) WithWildcard(text string) *Comparer {
+	with := *c
+	with.wildcard = text
+	return &with
 }
 
 // Compare reports how shadow deviates from primary.
@@ -230,6 +239,7 @@ func (r *run) compareOptional(path []string, primary, shadow any, inPrimary, inS
 		r.addBody(path, api.KindMissing, primary, nil)
 	case !inPrimary:
 		r.addBody(path, api.KindExtra, nil, shadow)
+	case r.wildcard != "" && primary == any(r.wildcard):
 	default:
 		r.compareValues(path, primary, shadow)
 	}

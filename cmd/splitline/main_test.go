@@ -50,18 +50,6 @@ func TestValidateRejectsBadConfig(t *testing.T) {
 	}
 }
 
-// The exact command lines listed in CLAUDE.md must parse, and must not report
-// success before they do anything.
-func TestPlannedCommands(t *testing.T) {
-	for _, line := range []string{
-		"replay -f capture.slc --target http://localhost:8081 --rate 10x",
-	} {
-		if _, err := run(t, strings.Fields(line)...); err == nil || !strings.Contains(err.Error(), "not implemented yet") {
-			t.Errorf("%s: got %v", line, err)
-		}
-	}
-}
-
 func TestCAInit(t *testing.T) {
 	dir := t.TempDir()
 	if out, err := run(t, "ca", "init", "--dir", dir); err != nil || !strings.Contains(out, filepath.Join(dir, "ca.pem")) {

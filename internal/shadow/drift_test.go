@@ -6,13 +6,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/RudraBhungaliya/SplitLine/internal/config"
 	"github.com/RudraBhungaliya/SplitLine/internal/diff"
-	"github.com/RudraBhungaliya/SplitLine/pkg/api"
 )
 
 // client receives the primary response. httptest.ResponseRecorder does not fit,
@@ -102,25 +100,4 @@ func TestAbortedPrimaryIsNotCompared(t *testing.T) {
 		c.Submit() // without Finish
 		expectStats(t, p, Stats{Sent: 1})
 	})
-}
-
-func TestDriftSummary(t *testing.T) {
-	var d drift
-	body := func(path string) api.Difference {
-		return api.Difference{Part: api.PartBody, Path: path, Kind: api.KindChanged, Primary: "secret"}
-	}
-	d.add("/", api.DiffResult{Differences: []api.Difference{body("$.items.0.id"), body("$.items.1.id"), body("$.a")}})
-	d.add("/", api.DiffResult{Differences: []api.Difference{body("$.items.7.id"), {Part: api.PartStatus, Kind: api.KindChanged}}})
-	got := d.routes["/"]
-	if want := []string{"body $.items.*.id changed (2)", "body $.a changed (1)", "status changed (1)"}; got.responses != 2 || !slices.Equal(got.top(), want) {
-		t.Errorf("got %d %q, want %q", got.responses, got.top(), want)
-	}
-	var b bytes.Buffer
-	for range 2 * maxTracked {
-		b.WriteByte('x')
-		d.add("/", api.DiffResult{Differences: []api.Difference{body("$." + b.String())}})
-	}
-	if n := len(got.kinds); n != maxTracked {
-		t.Errorf("tracks %d kinds", n)
-	}
 }

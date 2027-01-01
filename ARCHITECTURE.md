@@ -19,16 +19,14 @@ client ──▶ proxy ──▶ balancer / circuit ──▶ primary upstream
 | Part | Package | State |
 | --- | --- | --- |
 | Configuration and hot reload | `internal/config` | Done |
-| CLI: `up`, `validate`, `diff`, `ca init`, `version` | `cmd/splitline` | Done |
+| CLI: `up`, `validate`, `diff`, `replay`, `ca init`, `version` | `cmd/splitline` | Done |
 | Proxy, dynamic TLS | `internal/proxy`, `internal/tlsutil` | Done |
 | Load balancing, circuit breaker | `internal/balancer`, `internal/circuit` | Done |
 | Traffic shadowing | `internal/shadow` | Done |
 | Response diffing | `internal/diff` | Done |
 | Recording | `internal/cassette` | Done |
-| Replay | `internal/replay` | Planned |
+| Replay | `internal/replay` | Done |
 | Metrics, terminal dashboard | `internal/metrics`, `internal/tui` | Phase 7 |
-
-The other CLI commands exist but exit with an error until their phase lands.
 
 ## Configuration
 
@@ -207,6 +205,23 @@ Setting a `redact` list replaces its defaults. Redaction only finds what the
 rules name. It does not look inside HTML, XML or plain text, so treat recordings
 as private. A body that the rules cannot check, such as malformed JSON or a
 multipart upload, is left out.
+
+## Replay
+
+```sh
+splitline replay -f capture.slc --target http://localhost:8081 --rate 10x --diff
+```
+
+- **`--rate`** is a speed (`1x`, `10x`), a fixed rate (`200rps`) or `burst`.
+  `--concurrency` bounds the requests in flight. If the target cannot keep up,
+  the report says how far the replay fell behind.
+- **`--diff`** compares responses with the recorded ones, with the same rules as
+  `splitline diff`. Redacted values match anything.
+- **`--header`** supplies credentials, because recordings do not contain them.
+- **Exit status:** 0 passed, 1 regression, 2 could not run. Failed requests and new
+  5xx statuses are regressions; with `--diff`, so is any difference.
+
+A replay repeats writes too, so the target must be a system where that is safe.
 
 ## TLS
 
