@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/RudraBhungaliya/SplitLine/internal/cassette"
 	"github.com/RudraBhungaliya/SplitLine/internal/diff"
 	"gopkg.in/yaml.v3"
 )
@@ -23,6 +24,8 @@ type Config struct {
 	Upstreams []Upstream `yaml:"upstreams"`
 	Routes    []Route    `yaml:"routes"`
 	Diff      diff.Rules `yaml:"diff"`
+
+	Recording cassette.Recording `yaml:"recording"`
 }
 
 // TLS terminates HTTPS with certificates issued on demand by a local CA, which
@@ -153,7 +156,7 @@ func parse(data []byte) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true) // a misspelled key must fail, not be silently ignored
 
-	cfg := Config{Timeouts: defaultTimeouts, Shadowing: defaultShadowing}
+	cfg := Config{Timeouts: defaultTimeouts, Shadowing: defaultShadowing, Recording: cassette.DefaultRecording()}
 	if err := dec.Decode(&cfg); errors.Is(err, io.EOF) {
 		return nil, errors.New("configuration is empty")
 	} else if err != nil {

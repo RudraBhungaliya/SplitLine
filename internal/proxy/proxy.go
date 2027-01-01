@@ -4,6 +4,7 @@ package proxy
 
 import (
 	"context"
+	"log/slog"
 	"net"
 	"net/http"
 	"reflect"
@@ -11,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/RudraBhungaliya/SplitLine/internal/cassette"
 	"github.com/RudraBhungaliya/SplitLine/internal/config"
 	"github.com/RudraBhungaliya/SplitLine/internal/shadow"
 )
@@ -25,6 +27,8 @@ type Handler struct {
 	current   func() *config.Config
 	transport *http.Transport
 	shadows   *shadow.Pool
+	recorded  cassette.Counters
+	closing   sync.WaitGroup // recorders that a reload replaced
 	table     atomic.Pointer[table]
 	rebuild   sync.Mutex // held while replacing table
 }
@@ -45,8 +49,16 @@ func New(ctx context.Context, current func() *config.Config) *Handler {
 	return h
 }
 
-// Wait returns once the shadow workers have stopped after the end of New's ctx.
-func (h *Handler) Wait() { h.shadows.Wait() }
+// Close waits for the shadow workers, which stop at the end of New's ctx, and
+// writes the rest of a recording. Call it when no request is running anymore.
+func (h *Handler) Close() {
+	h.shadows.Wait()
+	h.table.Load().recorder.Close()
+	h.closing.Wait()
+}
+
+// Recorded returns the live recording counters.
+func (h *Handler) Recorded() *cassette.Counters { return &h.recorded }
 
 // ShadowStats returns what happened to the shadow copies so far.
 func (h *Handler) ShadowStats() shadow.Stats { return h.shadows.Stats() }
@@ -73,8 +85,19 @@ func (h *Handler) currentTable() *table {
 		}
 	}
 	t := newTable(cfg, upstreams)
+	if old != nil && reflect.DeepEqual(old.cfg.Recording, cfg.Recording) {
+		t.recorder = old.recorder
+	} else if cfg.Recording.Enabled {
+		var err error
+		if t.recorder, err = cassette.NewRecorder(cfg.Recording, &h.recorded); err != nil {
+			slog.Error("recording is off", "error", err)
+		}
+	}
 	h.table.Store(t)
 	if old != nil {
+		if old.recorder != t.recorder {
+			h.closing.Go(old.recorder.Close) // may wait for the disk
+		}
 		for name, u := range old.upstreams {
 			if upstreams[name] != u {
 				u.stop()
@@ -89,11 +112,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "CONNECT is not supported", http.StatusMethodNotAllowed)
 		return
 	}
-	route := h.currentTable().match(r.Host, r.URL.Path)
+	table := h.currentTable()
+	route := table.match(r.Host, r.URL.Path)
 	if route == nil {
 		http.Error(w, "no route matches this request", http.StatusNotFound)
 		return
 	}
+	complete := false
+	e := table.recorder.Capture(r) // nil if this request is not recorded
+	w = e.Observe(w)
+	defer func() { e.Submit(complete) }()
+
 	var c *shadow.Copy // nil is valid and does nothing
 	if route.shadow != nil {
 		c = h.shadows.Tee(r, route.shadow)
@@ -106,7 +135,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(ctx)
 	}
 	route.upstream.ServeHTTP(w, r)
-	c.Finish() // not reached if the response was aborted
+	// Not reached if the response was aborted.
+	c.Finish()
+	complete = true
 }
 
 func newTransport(t config.Timeouts) *http.Transport {

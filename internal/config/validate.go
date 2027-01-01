@@ -21,6 +21,7 @@ func (c *Config) Validate() error {
 		c.validateUpstreams(),
 		c.validateRoutes(),
 		c.validateDiff(),
+		c.validateRecording(),
 	)
 }
 
@@ -216,6 +217,13 @@ func validateHeaders(at string, headers map[string]string) error {
 func (c *Config) validateDiff() error {
 	if _, err := c.Diff.Compile(); err != nil {
 		return fmt.Errorf("diff:\n%w", err)
+	}
+	return nil
+}
+
+func (c *Config) validateRecording() error {
+	if err := c.Recording.Validate(); err != nil {
+		return fmt.Errorf("recording:\n%w", err)
 	}
 	return nil
 }
