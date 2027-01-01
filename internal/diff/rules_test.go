@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,4 +123,13 @@ func jsonBodies(bodies ...string) bool {
 		}
 	}
 	return true
+}
+
+func TestWildcard(t *testing.T) {
+	c := new(Comparer).WithWildcard("***")
+	primary := Response{Header: http.Header{"Set-Cookie": {"***"}}, Body: []byte(`{"token":"***","gone":"***","n":1}`)}
+	shadow := Response{Header: http.Header{"Set-Cookie": {"a=1"}}, Body: []byte(`{"token":{"v":1},"n":"***"}`)}
+	if got := summary(c.Compare(primary, shadow)); got != "missing $.gone\ntype $.n" {
+		t.Errorf("got:\n%s", got)
+	}
 }

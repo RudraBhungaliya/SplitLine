@@ -35,6 +35,8 @@ func (r *run) compareHeaders(primary, shadow http.Header) {
 			d.Kind, d.Primary = api.KindMissing, strings.Join(p, ", ")
 		case p == nil:
 			d.Kind, d.Shadow = api.KindExtra, strings.Join(s, ", ")
+		case r.wildcard != "" && slices.Contains(p, r.wildcard):
+			continue
 		case !slices.EqualFunc(p, s, func(a, b string) bool { return r.mask(a) == r.mask(b) }):
 			d.Kind, d.Primary, d.Shadow = api.KindChanged, strings.Join(p, ", "), strings.Join(s, ", ")
 		default:
