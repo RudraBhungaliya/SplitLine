@@ -10,7 +10,7 @@
 //
 //	length    4 bytes  size of the payload
 //	checksum  4 bytes  CRC-32C of everything after this field
-//	flags     1 byte   how the payload is encoded
+//	flags     1 byte   1 if the payload is compressed with zstd, otherwise 0
 //	offset    8 bytes  nanoseconds since the start of the recording
 //	payload   length bytes
 //
@@ -57,8 +57,12 @@ var (
 
 // Writer appends frames to a cassette. It is not safe for concurrent use.
 type Writer struct {
-	w   io.Writer
-	buf []byte // reused between frames
+	// Compress applies zstd to every frame that gets smaller by it.
+	Compress bool
+
+	w       io.Writer
+	payload []byte // both are reused between frames
+	frame   []byte
 }
 
 // NewWriter writes the file header to w.
@@ -74,17 +78,24 @@ func NewWriter(w io.Writer, started time.Time) (*Writer, error) {
 // Write appends one frame with a single call to the underlying writer, and
 // returns its size in bytes.
 func (w *Writer) Write(f *api.CassetteFrame) (int, error) {
-	buf := append(w.buf[:0], make([]byte, frameHeaderSize)...)
-	buf = appendPayload(buf, f)
-	w.buf = buf
-	size := len(buf) - frameHeaderSize
-	if size > maxPayload {
+	w.payload = appendPayload(w.payload[:0], f)
+	if len(w.payload) > maxPayload {
 		return 0, ErrTooLarge
 	}
-	binary.BigEndian.PutUint32(buf, uint32(size))
-	binary.BigEndian.PutUint64(buf[9:], uint64(f.Offset))
-	binary.BigEndian.PutUint32(buf[4:], crc32.Checksum(buf[checksummedFrom:], castagnoli))
-	return w.w.Write(buf)
+	frame := append(w.frame[:0], make([]byte, frameHeaderSize)...)
+	if w.Compress {
+		frame = compress(frame, w.payload)
+		frame[8] = flagZstd
+	}
+	if !w.Compress || len(frame)-frameHeaderSize >= len(w.payload) {
+		frame = append(frame[:frameHeaderSize], w.payload...)
+		frame[8] = 0
+	}
+	w.frame = frame
+	binary.BigEndian.PutUint32(frame, uint32(len(frame)-frameHeaderSize))
+	binary.BigEndian.PutUint64(frame[9:], uint64(f.Offset))
+	binary.BigEndian.PutUint32(frame[4:], crc32.Checksum(frame[checksummedFrom:], castagnoli))
+	return w.w.Write(frame)
 }
 
 // Reader reads the frames of a cassette. It is not safe for concurrent use.
@@ -136,7 +147,14 @@ func (r *Reader) Next() (*api.CassetteFrame, error) {
 	if sum != binary.BigEndian.Uint32(header[4:]) {
 		return nil, ErrCorrupt
 	}
-	if flags := header[8]; flags != 0 {
+	switch flags := header[8]; flags {
+	case 0:
+	case flagZstd:
+		var err error
+		if payload, err = decompress(payload); err != nil {
+			return nil, err
+		}
+	default:
 		return nil, fmt.Errorf("%w: unknown flags %#x", ErrFormat, flags)
 	}
 	f, err := parsePayload(payload)

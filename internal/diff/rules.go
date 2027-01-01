@@ -2,15 +2,14 @@ package diff
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"regexp"
-	"strings"
 
+	"github.com/RudraBhungaliya/SplitLine/internal/jsonpath"
 	"gopkg.in/yaml.v3"
 )
 
@@ -77,9 +76,9 @@ func (r Rules) Compile() (*Comparer, error) {
 	if q := r.Latency.MaxRatio; q != 0 && !(q >= 1) {
 		errs = append(errs, fmt.Errorf("latency: max_ratio %v must be at least 1", q))
 	}
-	patterns := func(field string, sources []string) (compiled []pattern) {
+	patterns := func(field string, sources []string) (compiled []jsonpath.Pattern) {
 		for i, source := range sources {
-			p, err := parsePattern(source)
+			p, err := jsonpath.Parse(source)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s[%d]: path %q: %w", field, i, source, err))
 			}
@@ -107,94 +106,6 @@ func (r Rules) Compile() (*Comparer, error) {
 		return nil, err
 	}
 	return c, nil
-}
-
-// pattern is a compiled path such as $.items.*.id.
-type pattern []segment
-
-type segment struct {
-	anyDepth bool           // **
-	glob     *regexp.Regexp // nil compares literal
-	literal  string
-}
-
-// parsePattern accepts the paths that differences are reported with, and also
-// the JSONPath forms $.items[0] and $.items[*].
-func parsePattern(source string) (pattern, error) {
-	rest, ok := strings.CutPrefix(source, "$")
-	if !ok {
-		return nil, errors.New("must start with $")
-	}
-	var p pattern
-	for rest != "" {
-		var key string
-		switch {
-		case strings.HasPrefix(rest, `["`):
-			dec := json.NewDecoder(strings.NewReader(rest[1:]))
-			if err := dec.Decode(&key); err != nil {
-				return nil, err
-			}
-			rest = rest[1+dec.InputOffset():]
-			if !strings.HasPrefix(rest, "]") {
-				return nil, errors.New("missing ]")
-			}
-			rest = rest[1:]
-			p = append(p, segment{literal: key}) // a quoted * is no wildcard
-			continue
-		case rest[0] == '[':
-			if key, rest, ok = strings.Cut(rest[1:], "]"); !ok {
-				return nil, errors.New("missing ]")
-			}
-		case rest[0] == '.':
-			rest = rest[1:]
-			end := strings.IndexAny(rest, ".[")
-			if end < 0 {
-				end = len(rest)
-			}
-			key, rest = rest[:end], rest[end:]
-		default:
-			return nil, fmt.Errorf("expected . or [ before %q", rest)
-		}
-		switch {
-		case key == "":
-			return nil, errors.New("contains an empty key; use ** to match any depth")
-		case key == "**":
-			p = append(p, segment{anyDepth: true})
-		case strings.Contains(key, "*"):
-			glob := "(?s)^" + strings.ReplaceAll(regexp.QuoteMeta(key), `\*`, ".*") + "$"
-			p = append(p, segment{glob: regexp.MustCompile(glob)})
-		default:
-			p = append(p, segment{literal: key})
-		}
-	}
-	return p, nil
-}
-
-func (p pattern) match(path []string) bool {
-	for i, s := range p {
-		if s.anyDepth {
-			for skip := range len(path) + 1 {
-				if p[i+1:].match(path[skip:]) {
-					return true
-				}
-			}
-			return false
-		}
-		if len(path) == 0 || (s.glob == nil && s.literal != path[0]) || (s.glob != nil && !s.glob.MatchString(path[0])) {
-			return false
-		}
-		path = path[1:]
-	}
-	return len(path) == 0
-}
-
-func matchAny(patterns []pattern, path []string) bool {
-	for _, p := range patterns {
-		if p.match(path) {
-			return true
-		}
-	}
-	return false
 }
 
 // mask replaces every masked part with a marker that names the rule, so that

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/RudraBhungaliya/SplitLine/internal/jsonpath"
 	"github.com/RudraBhungaliya/SplitLine/pkg/api"
 )
 
@@ -35,8 +36,8 @@ type Response struct {
 // Comparer compares responses, leaving out what its rules expect. The zero value
 // reports every difference. It is safe for concurrent use.
 type Comparer struct {
-	ignore    []pattern
-	unordered []pattern
+	ignore    []jsonpath.Pattern
+	unordered []jsonpath.Pattern
 	masks     []*regexp.Regexp
 
 	ignoreHeaders map[string]bool // canonical names
@@ -73,7 +74,7 @@ func (r *run) add(d api.Difference) {
 }
 
 func (r *run) addBody(path []string, kind api.Kind, primary, shadow any) {
-	r.add(api.Difference{Part: api.PartBody, Path: formatPath(path), Kind: kind, Primary: primary, Shadow: shadow})
+	r.add(api.Difference{Part: api.PartBody, Path: jsonpath.Format(path), Kind: kind, Primary: primary, Shadow: shadow})
 }
 
 // compareBodies compares JSON by structure and anything else byte by byte.
@@ -104,7 +105,7 @@ func (r *run) compareValues(path []string, primary, shadow any) {
 	case map[string]any:
 		r.compareObjects(path, p, shadow.(map[string]any))
 	case []any:
-		if matchAny(r.unordered, path) {
+		if jsonpath.MatchAny(r.unordered, path) {
 			r.compareUnordered(path, p, shadow.([]any))
 		} else {
 			r.compareArrays(path, p, shadow.([]any))
@@ -186,7 +187,7 @@ func (c *Comparer) canonical(path []string, v any) string {
 		var b strings.Builder
 		b.WriteByte('{')
 		for _, k := range slices.Sorted(maps.Keys(v)) {
-			if at := child(path, k); !matchAny(c.ignore, at) {
+			if at := child(path, k); !jsonpath.MatchAny(c.ignore, at) {
 				b.WriteString(strconv.Quote(k) + ":" + c.canonical(at, v[k]) + ",")
 			}
 		}
@@ -194,11 +195,11 @@ func (c *Comparer) canonical(path []string, v any) string {
 	case []any:
 		var items []string
 		for i, item := range v {
-			if at := child(path, strconv.Itoa(i)); !matchAny(c.ignore, at) {
+			if at := child(path, strconv.Itoa(i)); !jsonpath.MatchAny(c.ignore, at) {
 				items = append(items, c.canonical(at, item))
 			}
 		}
-		if matchAny(c.unordered, path) {
+		if jsonpath.MatchAny(c.unordered, path) {
 			slices.Sort(items)
 		}
 		return "[" + strings.Join(items, ",") + "]"
@@ -224,7 +225,7 @@ func (c *Comparer) scalar(v any) string {
 
 func (r *run) compareOptional(path []string, primary, shadow any, inPrimary, inShadow bool) {
 	switch {
-	case matchAny(r.ignore, path):
+	case jsonpath.MatchAny(r.ignore, path):
 	case !inShadow:
 		r.addBody(path, api.KindMissing, primary, nil)
 	case !inPrimary:
@@ -287,22 +288,6 @@ func canonicalNumber(n json.Number) string {
 		return "0"
 	}
 	return sign + trimmed + "e" + strconv.Itoa(exp-len(fraction)+len(digits)-len(trimmed))
-}
-
-var plainKey = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-
-func formatPath(path []string) string {
-	var b strings.Builder
-	b.WriteByte('$')
-	for _, key := range path {
-		if plainKey.MatchString(key) {
-			b.WriteString("." + key)
-		} else {
-			quoted, _ := json.Marshal(key) // a string always encodes
-			b.WriteString("[" + string(quoted) + "]")
-		}
-	}
-	return b.String()
 }
 
 func excerpt(body []byte) string {
