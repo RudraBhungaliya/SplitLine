@@ -28,6 +28,8 @@ type Response struct {
 	Header  http.Header
 	Body    []byte
 	Latency time.Duration
+	// BodyUnknown excludes the bodies, for example if one was too large to keep.
+	BodyUnknown bool
 }
 
 // Comparer compares responses, leaving out what its rules expect. The zero value
@@ -48,7 +50,9 @@ func (c *Comparer) Compare(primary, shadow Response) api.DiffResult {
 		r.add(api.Difference{Part: api.PartStatus, Kind: api.KindChanged, Primary: primary.Status, Shadow: shadow.Status})
 	}
 	r.compareHeaders(primary.Header, shadow.Header)
-	r.compareBodies(primary.Body, shadow.Body)
+	if !primary.BodyUnknown && !shadow.BodyUnknown {
+		r.compareBodies(primary.Body, shadow.Body)
+	}
 	r.compareLatency(primary.Latency, shadow.Latency)
 	r.result.Match = len(r.result.Differences) == 0
 	return r.result

@@ -5,7 +5,6 @@ package shadow
 import (
 	"bytes"
 	"context"
-	"io"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -24,6 +23,10 @@ type Pool struct {
 	buffered atomic.Int64 // body bytes held by all copies
 
 	sent, failed, queueFull, memoryFull, tooLarge, incomplete atomic.Int64
+	matched, drifted                                          atomic.Int64
+
+	drift   drift
+	running sync.WaitGroup
 }
 
 // maxPooledBuffer keeps one large upload from pinning its memory in the pool.
@@ -38,15 +41,18 @@ type Stats struct {
 	TooLarge   int64 // skipped for exceeding max_body_bytes
 	Incomplete int64 // skipped because the primary did not read the whole body
 
-	BufferedBytes int64 // request bodies held right now
+	Matched int64 // compared with the primary response and equal under the rules
+	Drifted int64 // compared and different
+
+	BufferedBytes int64 // request and response bodies held right now
 }
 
 // job is one request copy that is ready to send.
 type job struct {
-	target http.Handler
-	req    *http.Request
-	set    map[string]string // headers that only the copy gets
-	body   *bytes.Buffer     // nil without a body
+	route   *Route
+	req     *http.Request
+	body    *bytes.Buffer // nil without a body
+	primary *response     // nil if the primary response was not recorded completely
 }
 
 // NewPool starts the workers, which run until ctx is done. Copies still queued
@@ -55,10 +61,14 @@ func NewPool(ctx context.Context, cfg config.Shadowing) *Pool {
 	p := &Pool{cfg: cfg, queue: make(chan *job, cfg.Queue)}
 	p.buffers.New = func() any { return new(bytes.Buffer) }
 	for range cfg.Workers {
-		go p.work(ctx)
+		p.running.Go(func() { p.work(ctx) })
 	}
+	p.running.Go(func() { p.drift.report(ctx) })
 	return p
 }
+
+// Wait returns once everything has stopped after the end of NewPool's ctx.
+func (p *Pool) Wait() { p.running.Wait() }
 
 // Stats returns the current counts.
 func (p *Pool) Stats() Stats {
@@ -70,21 +80,42 @@ func (p *Pool) Stats() Stats {
 		TooLarge:   p.tooLarge.Load(),
 		Incomplete: p.incomplete.Load(),
 
+		Matched: p.matched.Load(),
+		Drifted: p.drifted.Load(),
+
 		BufferedBytes: p.buffered.Load(),
 	}
 }
 
-// release returns the body buffer of a finished or dropped job.
-func (p *Pool) release(j *job) {
-	if j.body == nil {
+// store appends data to b unless that exceeds the memory limit.
+func (p *Pool) store(b *bytes.Buffer, data []byte) bool {
+	if p.buffered.Add(int64(len(data))) > p.cfg.MaxMemory {
+		p.buffered.Add(-int64(len(data)))
+		return false
+	}
+	b.Write(data)
+	return true
+}
+
+// free returns a buffer that store filled. nil is allowed.
+func (p *Pool) free(b *bytes.Buffer) {
+	if b == nil {
 		return
 	}
-	p.buffered.Add(-int64(j.body.Len()))
-	if j.body.Cap() <= maxPooledBuffer {
-		j.body.Reset()
-		p.buffers.Put(j.body)
+	p.buffered.Add(-int64(b.Len()))
+	if b.Cap() <= maxPooledBuffer {
+		b.Reset()
+		p.buffers.Put(b)
 	}
+}
+
+// release returns the memory of a finished or dropped job.
+func (p *Pool) release(j *job) {
+	p.free(j.body)
 	j.body = nil
+	if j.primary != nil {
+		j.primary.release()
+	}
 }
 
 // submit queues j. If the queue is full, it drops either j or the oldest queued
@@ -116,18 +147,21 @@ func (p *Pool) work(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case j := <-p.queue:
-			if p.send(ctx, j) {
+			w := p.newResponse(j.route.Rule.MaxBodyBytes)
+			if p.send(ctx, j, w) {
+				p.compare(j, w)
 				p.sent.Add(1)
 			} else {
 				p.failed.Add(1)
 			}
+			w.release()
 			p.release(j)
 		}
 	}
 }
 
 // send reports whether the target answered completely.
-func (p *Pool) send(ctx context.Context, j *job) (ok bool) {
+func (p *Pool) send(ctx context.Context, j *job, w *response) (ok bool) {
 	ctx, cancel := context.WithTimeout(ctx, p.cfg.Timeout)
 	defer cancel()
 	// httputil.ReverseProxy reports a response that breaks off midway by
@@ -141,14 +175,13 @@ func (p *Pool) send(ctx context.Context, j *job) (ok bool) {
 		req.Body, req.ContentLength = body, int64(j.body.Len())
 	}
 
-	if len(j.set) > 0 {
+	if len(j.route.Rule.SetHeaders) > 0 {
 		req.Header = req.Header.Clone() // the original belongs to the primary
-		for name, value := range j.set {
+		for name, value := range j.route.Rule.SetHeaders {
 			req.Header.Set(name, value)
 		}
 	}
 
-	w := &response{header: make(http.Header)}
 	defer func() {
 		// A panic here would take down the whole process, primary traffic
 		// included.
@@ -159,7 +192,7 @@ func (p *Pool) send(ctx context.Context, j *job) (ok bool) {
 			}
 		}
 	}()
-	j.target.ServeHTTP(w, req)
+	j.route.Target.ServeHTTP(w, req)
 	return w.err == nil
 }
 
@@ -185,16 +218,3 @@ func (b *sharedBody) Close() error {
 	b.data = nil
 	return nil
 }
-
-// response discards what the target answers.
-type response struct {
-	header http.Header
-	err    error
-}
-
-func (w *response) Header() http.Header         { return w.header }
-func (w *response) Write(p []byte) (int, error) { return io.Discard.Write(p) }
-func (w *response) WriteHeader(int)             {}
-
-// ProxyError receives the error when the target did not respond at all.
-func (w *response) ProxyError(err error) { w.err = err }
