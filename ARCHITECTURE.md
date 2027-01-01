@@ -19,11 +19,11 @@ client ──▶ proxy ──▶ balancer / circuit ──▶ primary upstream
 | Part | Package | State |
 | --- | --- | --- |
 | Configuration and hot reload | `internal/config` | Done |
-| CLI: `up`, `validate`, `ca init`, `version` | `cmd/splitline` | Done |
+| CLI: `up`, `validate`, `diff`, `ca init`, `version` | `cmd/splitline` | Done |
 | Proxy, dynamic TLS | `internal/proxy`, `internal/tlsutil` | Done |
 | Load balancing, circuit breaker | `internal/balancer`, `internal/circuit` | Done |
 | Traffic shadowing | `internal/shadow` | Done |
-| Response diffing | `internal/diff` | Phase 5 |
+| Response diffing | `internal/diff` | Done |
 | Record and replay | `internal/cassette`, `internal/replay` | Phase 6 |
 | Metrics, terminal dashboard | `internal/metrics`, `internal/tui` | Phase 7 |
 
@@ -35,9 +35,8 @@ The other CLI commands exist but exit with an error until their phase lands.
 
 - **Strict.** Unknown keys are errors. `Validate` reports every problem at once.
 - **Always valid.** `Load` and `Store` never return an unchecked configuration.
-- **Ignore rules.** `path` is a [`path.Match`](https://pkg.go.dev/path#Match) glob
-  over a slash-separated JSON path, so `*` matches exactly one level. `value` is a
-  regular expression. A rule that sets both matches only when both match.
+- **Diff rules.** The `diff` block and the files for `splitline diff --rules` have
+  the same format. Any path that a diff reports can be pasted into `ignore`.
 - **No self-shadowing.** A route's shadow upstream must differ from its primary,
   otherwise sampled writes would run twice in production.
 
@@ -128,7 +127,10 @@ upstream. Clients only ever get the primary's response.
    if the queue is full, a copy is dropped.
 3. A fixed set of workers sends the copies through the same forwarding code as
    production traffic, including the shadow upstream's balancing and circuit
-   breaker, and discards the responses.
+   breaker.
+4. The worker compares both responses under the `diff` rules. Differences are
+   collected and logged every 10 seconds, with paths but without values, which
+   may be private.
 
 | `routes[].shadow` | Default | Meaning |
 | --- | --- | --- |
@@ -136,14 +138,14 @@ upstream. Clients only ever get the primary's response.
 | `sample_percent` | required | Share of matching requests to copy, up to 100 |
 | `match_headers` | none | Copy only requests that have all these header values |
 | `set_headers` | none | Headers set on the copy only |
-| `max_body_bytes` | 1 MiB | Skip requests with a larger body |
+| `max_body_bytes` | 1 MiB | Skip requests with a larger body; compare larger responses without their body |
 
 | `shadowing` (all routes) | Default | Meaning |
 | --- | --- | --- |
 | `workers` | 64 | Copies sent at the same time |
 | `queue` | 1024 | Copies waiting for a worker |
 | `drop` | `newest` | Drop the `newest` or `oldest` copy when the queue is full |
-| `max_memory_bytes` | 64 MiB | Request bodies held by all copies |
+| `max_memory_bytes` | 64 MiB | Request and response bodies held by all copies |
 | `timeout` | 10s | For one copy, including its response |
 
 Before shadowing production traffic, note that:
@@ -159,6 +161,24 @@ Before shadowing production traffic, note that:
 
 Shadow errors are counted, not logged one by one, so a staging outage cannot
 flood the log. `up` logs the totals when it exits.
+
+## Diffing
+
+`internal/diff` compares status, headers, body and latency. It compares JSON by
+structure and everything else byte by byte. `splitline diff` uses the same engine
+on two files.
+
+| Rule | Effect |
+| --- | --- |
+| `ignore` | Skip a path and everything below it. `*` matches one key or index, `**` any depth |
+| `mask` | Blank out text that matches a regular expression |
+| `presets` | Ready-made masks: `uuid`, and `timestamp` for ISO 8601 with a time |
+| `unordered` | Arrays whose order does not matter |
+| `ignore_headers` | More headers to skip, besides hop-by-hop ones, `Date`, `Age` and `Content-Length` |
+| `latency` | `max_delta_ms` and `max_ratio`; exceeding either is a difference |
+
+Live latency is measured up to the response headers. Gzip bodies are
+decompressed first; other encodings are compared without their body.
 
 ## TLS
 

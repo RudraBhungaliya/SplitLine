@@ -37,7 +37,7 @@ func expectStats(t *testing.T, p *Pool, want Stats) {
 }
 
 func get(path string, target http.HandlerFunc) *job {
-	return &job{target: target, req: httptest.NewRequest("GET", path, nil)}
+	return &job{route: &Route{Rule: everything, Target: target}, req: httptest.NewRequest("GET", path, nil)}
 }
 
 func TestWorkerSendsTheCopy(t *testing.T) {

@@ -153,3 +153,31 @@ func TestShadowIsSentWhenProductionFails(t *testing.T) {
 	}
 	waitStats(t, h, func(s shadow.Stats) bool { return s.Sent == 1 })
 }
+
+func TestLiveDiff(t *testing.T) {
+	answer := func(body string) string {
+		return serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/stream" {
+				http.NewResponseController(w).Flush()
+			}
+			io.WriteString(w, body)
+		})).URL
+	}
+	for _, tc := range []struct {
+		staging          string
+		matched, drifted int64
+	}{{`{"ts":2,"v":1}`, 2, 0}, {`{"ts":2,"v":2}`, 0, 2}} {
+		cfg := shadowConfig(answer(`{"v":1,"ts":1}`), answer(tc.staging))
+		cfg.Diff.Ignore = []string{"$.ts"}
+		h := New(t.Context(), fixed(cfg))
+		proxy := serve(t, h)
+		for _, path := range []string{"/", "/stream"} {
+			if _, body := do(t, newRequest(t, "GET", proxy.URL+path, nil)); body != `{"v":1,"ts":1}` {
+				t.Errorf("client got %s", body)
+			}
+		}
+		waitStats(t, h, func(s shadow.Stats) bool {
+			return s.Matched == tc.matched && s.Drifted == tc.drifted && s.BufferedBytes == 0
+		})
+	}
+}

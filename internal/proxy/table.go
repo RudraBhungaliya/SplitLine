@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/RudraBhungaliya/SplitLine/internal/config"
+	"github.com/RudraBhungaliya/SplitLine/internal/shadow"
 )
 
 // table is the routing table compiled from one configuration.
@@ -22,16 +23,18 @@ type route struct {
 	prefix   string
 	timeout  time.Duration // zero means no limit
 	upstream *upstream
-	shadow   *config.Shadow // nil disables shadowing
-	shadowTo *upstream
+	shadow   *shadow.Route // nil disables shadowing
 }
 
 func newTable(cfg *config.Config, upstreams map[string]*upstream) *table {
 	t := &table{cfg: cfg, upstreams: upstreams}
+	comparer, _ := cfg.Diff.Compile() // config.Validate has already compiled it
 	for _, r := range cfg.Routes {
 		compiled := route{host: r.Host, prefix: r.PathPrefix, timeout: r.Timeout, upstream: upstreams[r.Upstream]}
 		if r.Shadow != nil {
-			compiled.shadow, compiled.shadowTo = r.Shadow, upstreams[r.Shadow.Upstream]
+			compiled.shadow = &shadow.Route{
+				Name: r.Host + r.PathPrefix, Rule: r.Shadow, Target: upstreams[r.Shadow.Upstream], Comparer: comparer,
+			}
 		}
 		t.routes = append(t.routes, compiled)
 	}

@@ -15,19 +15,6 @@ func notImplemented(phase int) func(*cobra.Command, []string) error {
 	}
 }
 
-func newDiffCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "diff",
-		Short: "Compare two JSON responses (not implemented yet)",
-		Args:  cobra.NoArgs,
-		RunE:  notImplemented(5),
-	}
-	cmd.Flags().StringP("primary", "a", "", "primary response file")
-	cmd.Flags().StringP("shadow", "b", "", "shadow response file")
-	cmd.Flags().String("rules", "", "ignore rules file")
-	return cmd
-}
-
 func newReplayCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "replay",

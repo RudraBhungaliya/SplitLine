@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/RudraBhungaliya/SplitLine/internal/diff"
 	"gopkg.in/yaml.v3"
 )
 
@@ -21,7 +22,7 @@ type Config struct {
 	Shadowing Shadowing  `yaml:"shadowing"`
 	Upstreams []Upstream `yaml:"upstreams"`
 	Routes    []Route    `yaml:"routes"`
-	Diff      Diff       `yaml:"diff"`
+	Diff      diff.Rules `yaml:"diff"`
 }
 
 // TLS terminates HTTPS with certificates issued on demand by a local CA, which
@@ -134,18 +135,6 @@ type Shadow struct {
 }
 
 const defaultMaxBodyBytes = 1 << 20
-
-// Diff configures how primary and shadow responses are compared.
-type Diff struct {
-	Ignore []IgnoreRule `yaml:"ignore"`
-}
-
-// IgnoreRule excludes JSON fields from the diff. When both Path and Value are
-// set, a field must match both.
-type IgnoreRule struct {
-	Path  string `yaml:"path"`  // glob over the slash-separated JSON path, as in path.Match
-	Value string `yaml:"value"` // regular expression over the field's value
-}
 
 // Load reads and validates the configuration file at path.
 func Load(path string) (*Config, error) {

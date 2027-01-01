@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,7 +20,7 @@ func (c *Config) Validate() error {
 		c.Shadowing.validate(),
 		c.validateUpstreams(),
 		c.validateRoutes(),
-		c.Diff.validate(),
+		c.validateDiff(),
 	)
 }
 
@@ -214,22 +213,9 @@ func validateHeaders(at string, headers map[string]string) error {
 	return errors.Join(errs...)
 }
 
-func (d *Diff) validate() error {
-	var errs []error
-	for i, rule := range d.Ignore {
-		at := fmt.Sprintf("diff.ignore[%d]", i)
-		if rule.Path == "" && rule.Value == "" {
-			errs = append(errs, fmt.Errorf("%s: path or value is required", at))
-		}
-		if rule.Path != "" && !strings.HasPrefix(rule.Path, "/") {
-			errs = append(errs, fmt.Errorf("%s: path %q must start with /", at, rule.Path))
-		}
-		if _, err := path.Match(rule.Path, ""); err != nil {
-			errs = append(errs, fmt.Errorf("%s: path %q: %w", at, rule.Path, err))
-		}
-		if _, err := regexp.Compile(rule.Value); err != nil {
-			errs = append(errs, fmt.Errorf("%s: value: %w", at, err))
-		}
+func (c *Config) validateDiff() error {
+	if _, err := c.Diff.Compile(); err != nil {
+		return fmt.Errorf("diff:\n%w", err)
 	}
-	return errors.Join(errs...)
+	return nil
 }

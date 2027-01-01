@@ -57,7 +57,8 @@ func up(ctx context.Context, path string) error {
 	}
 	slog.Info("listening", "address", ln.Addr().String(), "tls", tlsConfig != nil)
 
-	background, stopBackground := context.WithCancel(ctx)
+	// Shadowing and health checks continue while the last requests drain.
+	background, stopBackground := context.WithCancel(context.WithoutCancel(ctx))
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer stopBackground()
@@ -68,9 +69,12 @@ func up(ctx context.Context, path string) error {
 	})
 	handler := proxy.New(background, store.Current)
 	err = proxy.Serve(ctx, ln, handler, tlsConfig, cfg.Timeouts)
+	stopBackground()
+	handler.Wait()
 	if s := handler.ShadowStats(); s != (shadow.Stats{}) {
 		slog.Info("shadow traffic totals", "sent", s.Sent, "failed", s.Failed, "dropped_queue_full", s.QueueFull,
-			"dropped_memory_full", s.MemoryFull, "skipped_too_large", s.TooLarge, "skipped_incomplete", s.Incomplete)
+			"dropped_memory_full", s.MemoryFull, "skipped_too_large", s.TooLarge, "skipped_incomplete", s.Incomplete,
+			"matched", s.Matched, "drifted", s.Drifted)
 	}
 	return err
 }

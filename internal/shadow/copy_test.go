@@ -8,9 +8,14 @@ import (
 	"testing"
 
 	"github.com/RudraBhungaliya/SplitLine/internal/config"
+	"github.com/RudraBhungaliya/SplitLine/internal/diff"
 )
 
 var everything = &config.Shadow{SamplePercent: 100, MaxBodyBytes: 10}
+
+func teeTo(p *Pool, r *http.Request, rule *config.Shadow, target http.Handler) *Copy {
+	return p.Tee(r, &Route{Name: "/", Rule: rule, Target: target, Comparer: new(diff.Comparer)})
+}
 
 // onlyReader hides the length of a body, as chunked encoding does.
 type onlyReader struct{ io.Reader }
@@ -29,7 +34,7 @@ func TestTeeCopiesTheBody(t *testing.T) {
 				}
 				r := httptest.NewRequest("POST", "http://shop.example.com/a%2Fb?q=1", body)
 				r.Header.Set("X-A", "1")
-				copied := p.Tee(r, everything, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				copied := teeTo(p, r, everything, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 					got := ""
 					if r.Body != nil {
 						b, _ := io.ReadAll(r.Body)
@@ -53,7 +58,7 @@ func TestTeeCopiesTheBody(t *testing.T) {
 func TestReadingExactlyTheKnownLengthIsComplete(t *testing.T) {
 	inBubble(t, limits, func(t *testing.T, p *Pool) {
 		r := httptest.NewRequest("POST", "/", strings.NewReader("12345"))
-		copied := p.Tee(r, everything, http.NotFoundHandler())
+		copied := teeTo(p, r, everything, http.NotFoundHandler())
 		io.ReadFull(r.Body, make([]byte, 5)) // never sees EOF
 		copied.Submit()
 		expectStats(t, p, Stats{Sent: 1})
@@ -74,7 +79,7 @@ func TestUnusableBodiesAreSkipped(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			inBubble(t, limits, func(t *testing.T, p *Pool) {
 				r := httptest.NewRequest("POST", "/", tc.body)
-				copied := p.Tee(r, everything, http.NotFoundHandler())
+				copied := teeTo(p, r, everything, http.NotFoundHandler())
 				if n, err := io.CopyN(io.Discard, r.Body, tc.read); n != tc.read {
 					t.Errorf("primary read %d bytes, %v", n, err)
 				}
@@ -93,7 +98,7 @@ func TestMemoryIsBounded(t *testing.T) {
 		release := make(chan struct{})
 		send := func(body string) {
 			r := httptest.NewRequest("POST", "/", strings.NewReader(body))
-			copied := p.Tee(r, everything, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+			copied := teeTo(p, r, everything, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
 			if got, _ := io.ReadAll(r.Body); string(got) != body {
 				t.Errorf("primary read %q", got)
 			}
@@ -149,7 +154,7 @@ func TestSetHeadersOnlyOnTheCopy(t *testing.T) {
 		rule.SetHeaders = map[string]string{"x-shadow": "1", "X-Env": "staging"}
 		r := httptest.NewRequest("GET", "/", nil)
 		r.Header.Set("X-Env", "production")
-		p.Tee(r, &rule, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		teeTo(p, r, &rule, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("X-Shadow") != "1" || r.Header.Get("X-Env") != "staging" {
 				t.Errorf("copy has %v", r.Header)
 			}

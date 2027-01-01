@@ -45,6 +45,9 @@ func New(ctx context.Context, current func() *config.Config) *Handler {
 	return h
 }
 
+// Wait returns once the shadow workers have stopped after the end of New's ctx.
+func (h *Handler) Wait() { h.shadows.Wait() }
+
 // ShadowStats returns what happened to the shadow copies so far.
 func (h *Handler) ShadowStats() shadow.Stats { return h.shadows.Stats() }
 
@@ -91,9 +94,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no route matches this request", http.StatusNotFound)
 		return
 	}
+	var c *shadow.Copy // nil is valid and does nothing
 	if route.shadow != nil {
-		// Deferred, so that an aborted response does not lose the copy.
-		defer h.shadows.Tee(r, route.shadow, route.shadowTo).Submit()
+		c = h.shadows.Tee(r, route.shadow)
+		defer c.Submit() // deferred, so that an aborted response does not lose the copy
+		w = c.Observe(w)
 	}
 	if route.timeout > 0 {
 		ctx, cancel := context.WithTimeout(r.Context(), route.timeout)
@@ -101,6 +106,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(ctx)
 	}
 	route.upstream.ServeHTTP(w, r)
+	c.Finish() // not reached if the response was aborted
 }
 
 func newTransport(t config.Timeouts) *http.Transport {

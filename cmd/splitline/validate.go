@@ -20,8 +20,8 @@ func newValidateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: valid (%d upstreams, %d routes, %d ignore rules)\n",
-				path, len(cfg.Upstreams), len(cfg.Routes), len(cfg.Diff.Ignore))
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: valid (%d upstreams, %d routes)\n",
+				path, len(cfg.Upstreams), len(cfg.Routes))
 			return err
 		},
 	}
