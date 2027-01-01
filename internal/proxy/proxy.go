@@ -64,6 +64,9 @@ func (h *Handler) Recorded() *cassette.Counters { return &h.recorded }
 // ShadowStats returns what happened to the shadow copies so far.
 func (h *Handler) ShadowStats() shadow.Stats { return h.shadows.Stats() }
 
+// RecentDrifts returns the latest shadow responses that differed, oldest first.
+func (h *Handler) RecentDrifts() []shadow.Drift { return h.shadows.RecentDrifts() }
+
 // currentTable compiles the routing table again when the configuration changed.
 func (h *Handler) currentTable() *table {
 	if t := h.table.Load(); t != nil && t.cfg == h.current() {

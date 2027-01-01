@@ -66,9 +66,5 @@ func newDiffCmd() *cobra.Command {
 // useColor reports whether w is a terminal and NO_COLOR is unset.
 func useColor(w io.Writer) bool {
 	f, ok := w.(*os.File)
-	if !ok || os.Getenv("NO_COLOR") != "" {
-		return false
-	}
-	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	return ok && os.Getenv("NO_COLOR") == "" && isTerminal(f)
 }

@@ -30,11 +30,10 @@ func (s *Summary) Add(result api.DiffResult) {
 	s.Responses++
 	seen := make(map[string]bool) // count each kind once per response
 	for _, d := range result.Differences {
-		path := d.Path
 		if d.Part == api.PartBody {
-			path = arrayIndex.ReplaceAllString(path, ".*")
+			d.Path = arrayIndex.ReplaceAllString(d.Path, ".*")
 		}
-		kind := strings.Join(strings.Fields(fmt.Sprint(d.Part, " ", path, " ", d.Kind)), " ")
+		kind := Describe(d)
 		if _, known := s.kinds[kind]; !seen[kind] && (known || len(s.kinds) < maxTracked) {
 			seen[kind] = true
 			s.kinds[kind]++
@@ -52,4 +51,9 @@ func (s *Summary) Top(n int) []string {
 		top = append(top, fmt.Sprintf("%s (%d)", kind, s.kinds[kind]))
 	}
 	return top
+}
+
+// Describe names a difference, such as "body $.id changed", without its values.
+func Describe(d api.Difference) string {
+	return strings.Join(strings.Fields(fmt.Sprint(d.Part, " ", d.Path, " ", d.Kind)), " ")
 }

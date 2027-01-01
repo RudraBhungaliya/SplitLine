@@ -181,3 +181,9 @@ routes:
 		t.Error("staging received no copy")
 	}
 }
+
+func TestUpDashboardNeedsATerminal(t *testing.T) {
+	if _, err := run(t, "up", "--tui", "-c", "absent.yaml"); err == nil || !strings.Contains(err.Error(), "terminal") {
+		t.Errorf("got %v", err)
+	}
+}
