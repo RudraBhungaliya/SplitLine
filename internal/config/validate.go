@@ -85,6 +85,14 @@ func (c *Config) validateUpstreams() error {
 		if u.Balance != "" && u.Balance != RoundRobin && u.Balance != EWMA {
 			errs = append(errs, fmt.Errorf("%s: balance %q must be %s or %s", at, u.Balance, RoundRobin, EWMA))
 		}
+		if cb := u.CircuitBreaker; cb != nil {
+			if cb.Failures < 1 {
+				errs = append(errs, fmt.Errorf("%s.circuit_breaker: failures must be at least 1", at))
+			}
+			if err := validateTimeout(at+".circuit_breaker.cooldown", cb.Cooldown); err != nil {
+				errs = append(errs, err)
+			}
+		}
 	}
 	return errors.Join(errs...)
 }

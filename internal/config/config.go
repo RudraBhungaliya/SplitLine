@@ -59,6 +59,14 @@ type Upstream struct {
 	Name    string   `yaml:"name"`
 	Targets []string `yaml:"targets"`
 	Balance string   `yaml:"balance"`
+
+	CircuitBreaker *CircuitBreaker `yaml:"circuit_breaker"` // nil disables it
+}
+
+// CircuitBreaker stops sending requests to a target that keeps failing.
+type CircuitBreaker struct {
+	Failures int           `yaml:"failures"` // in a row, before the target is skipped
+	Cooldown time.Duration `yaml:"cooldown"` // until it gets one trial request
 }
 
 // Route sends requests matching Host and PathPrefix to an upstream.
