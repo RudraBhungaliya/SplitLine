@@ -21,6 +21,10 @@ func TestLoadSample(t *testing.T) {
 	if s := cfg.Routes[0].Shadow; s == nil || s.Upstream != "staging" || s.SamplePercent != 25 {
 		t.Errorf("unexpected shadow: %+v", s)
 	}
+	if u := cfg.Upstreams[0]; u.Balance != EWMA || u.Retries != 1 || *u.CircuitBreaker != (CircuitBreaker{5, 10 * time.Second}) ||
+		*u.HealthCheck != (HealthCheck{"/healthz", 5 * time.Second, time.Second}) {
+		t.Errorf("unexpected upstream: %+v", u)
+	}
 	if cfg.Routes[1].Shadow != nil {
 		t.Error("route without a shadow block must not shadow")
 	}

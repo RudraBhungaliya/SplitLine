@@ -21,7 +21,7 @@ client ──▶ proxy ──▶ balancer / circuit ──▶ primary upstream
 | Configuration and hot reload | `internal/config` | Done |
 | CLI: `up`, `validate`, `ca init`, `version` | `cmd/splitline` | Done |
 | Proxy, dynamic TLS | `internal/proxy`, `internal/tlsutil` | Done |
-| Load balancing, circuit breaker | `internal/balancer`, `internal/circuit` | Phase 3 |
+| Load balancing, circuit breaker | `internal/balancer`, `internal/circuit` | Done |
 | Traffic shadowing | `internal/shadow` | Phase 4 |
 | Response diffing | `internal/diff` | Phase 5 |
 | Record and replay | `internal/cassette`, `internal/replay` | Phase 6 |
@@ -73,7 +73,8 @@ strips hop-by-hop headers and relays streams, trailers and WebSocket upgrades.
   upstreams therefore see that balancer's address as the client.
 - **Protocols.** Clients may use HTTP/1.1 or HTTP/2, with or without TLS.
   Upstreams use HTTP/1.1, or HTTP/2 when an `https` target negotiates it.
-- **Errors.** Timeouts return 504, other upstream failures 502. If a response
+- **Errors.** Timeouts return 504, other upstream failures 502, and 503 means
+  that no target is available. If a response
   fails midway, the connection is broken so the client can tell.
 - **Shutdown.** SIGINT or SIGTERM closes the listener and lets running requests
   finish for `timeouts.shutdown`. A second signal stops immediately.
@@ -86,6 +87,35 @@ strips hop-by-hop headers and relays streams, trailers and WebSocket upgrades.
 | `timeouts.idle` | 90s | Unused keep-alive connections |
 | `timeouts.shutdown` | 15s | Draining after a stop signal |
 | `routes[].timeout` | none | The whole exchange; leave unset for streams and WebSockets |
+
+## Load balancing
+
+Each upstream has its own `balancer.Balancer`. Everything except plain
+round-robin is opt-in per upstream.
+
+- **`balance: round_robin`** (default) gives targets turns. **`balance: ewma`**
+  picks the shortest expected wait: a moving average of time to response headers,
+  multiplied by the requests already waiting. The average fades over about 10
+  seconds, so a slow target is tried again. Failures count as at least one second,
+  otherwise a target that fails instantly would look fastest.
+- **`circuit_breaker`** watches real traffic. After `failures` in a row, the target
+  is skipped for `cooldown`, then gets one trial request. It uses only atomics, and
+  a trial that never finishes delays the next one but cannot block it.
+- **`health_check`** polls `path` on each target. Two failures in a row remove a
+  target; one 2xx answer returns it.
+- **`retries`** is how many other targets to try. Only GET, HEAD, OPTIONS, TRACE,
+  PUT and DELETE requests without a body are retried, because repeating others
+  could apply a change twice.
+
+A failure is a connection error, a timeout, or a 502, 503 or 504 response. A 500
+is not, because it may be the fault of one request. A client that disconnects
+does not count against the target.
+
+If every target is skipped, clients get 503. With a single target, an open circuit
+therefore rejects all its traffic until the cooldown ends.
+
+A reload keeps the latencies, circuits and health of upstreams whose own settings
+did not change.
 
 ## TLS
 
