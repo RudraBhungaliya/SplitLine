@@ -5,19 +5,21 @@ import (
 	"fmt"
 	"os"
 	"sync/atomic"
+	"time"
 )
 
 // Store holds the live configuration of one file. Current is safe to call from
 // any goroutine; only one goroutine may reload.
 type Store struct {
 	path    string
-	raw     []byte // last content read, valid or not
+	poll    time.Duration // how often Watch checks the file without an event
+	raw     []byte        // last content read, valid or not
 	current atomic.Pointer[Config]
 }
 
 // NewStore loads the file at path, which must be valid.
 func NewStore(path string) (*Store, error) {
-	s := &Store{path: path}
+	s := &Store{path: path, poll: 2 * time.Second}
 	if _, err := s.reload(); err != nil {
 		return nil, err
 	}
