@@ -52,7 +52,7 @@ type IgnoreRule struct {
 	Value string `yaml:"value"` // regular expression over the field's value
 }
 
-// Load reads the configuration file at path.
+// Load reads and validates the configuration file at path.
 func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -79,6 +79,9 @@ func parse(data []byte) (*Config, error) {
 		return nil, errors.New("only one YAML document is allowed")
 	} else if !errors.Is(err, io.EOF) {
 		return nil, err
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	return &cfg, nil
 }

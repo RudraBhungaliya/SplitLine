@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -24,5 +26,25 @@ func TestVersion(t *testing.T) {
 	}
 	if !strings.HasPrefix(out, "splitline ") {
 		t.Errorf("got %q", out)
+	}
+}
+
+func TestValidate(t *testing.T) {
+	out, err := run(t, "validate", "-c", "../../testdata/splitline.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "../../testdata/splitline.yaml: valid (2 upstreams, 2 routes, 2 ignore rules)\n"; out != want {
+		t.Errorf("got %q, want %q", out, want)
+	}
+}
+
+func TestValidateRejectsBadConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bad.yaml")
+	if err := os.WriteFile(path, []byte("listen: nope\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "validate", "-c", path); err == nil || !strings.Contains(err.Error(), "listen: ") {
+		t.Errorf("got %v", err)
 	}
 }

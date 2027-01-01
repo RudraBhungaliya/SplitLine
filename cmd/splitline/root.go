@@ -9,6 +9,6 @@ func newRootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true, // main prints the error once
 	}
-	root.AddCommand(newVersionCmd())
+	root.AddCommand(newValidateCmd(), newVersionCmd())
 	return root
 }

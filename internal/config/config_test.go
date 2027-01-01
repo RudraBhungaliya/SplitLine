@@ -27,11 +27,12 @@ func TestLoadSample(t *testing.T) {
 
 func TestLoadErrors(t *testing.T) {
 	for name, tc := range map[string]struct{ yaml, want string }{
-		"empty":         {"", "empty"},
-		"comments only": {"# nothing\n", "empty"},
-		"unknown field": {"listne: ':80'\n", "listne"},
-		"wrong type":    {"routes: 3\n", "line 1"},
-		"two documents": {"listen: ':80'\n---\nlisten: ':81'\n", "only one YAML document"},
+		"empty":            {"", "empty"},
+		"comments only":    {"# nothing\n", "empty"},
+		"unknown field":    {"listne: ':80'\n", "listne"},
+		"wrong type":       {"routes: 3\n", "line 1"},
+		"fails validation": {"listen: ':80'\n", "upstreams: at least one"},
+		"two documents":    {"listen: ':80'\n---\nlisten: ':81'\n", "only one YAML document"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "c.yaml")
