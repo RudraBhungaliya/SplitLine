@@ -120,7 +120,8 @@ func (r *run) compareValues(path []string, primary, shadow any) {
 			r.compareArrays(path, p, shadow.([]any))
 		}
 	default:
-		if r.scalar(primary) != r.scalar(shadow) {
+		// Masking is slow, and most values are identical.
+		if primary != shadow && r.scalar(primary) != r.scalar(shadow) {
 			r.addBody(path, api.KindChanged, primary, shadow)
 		}
 	}
