@@ -1,0 +1,132 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"path"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Validate reports every problem in the configuration, not only the first.
+func (c *Config) Validate() error {
+	return errors.Join(
+		c.validateListen(),
+		c.validateUpstreams(),
+		c.validateRoutes(),
+		c.Diff.validate(),
+	)
+}
+
+func (c *Config) validateListen() error {
+	_, port, err := net.SplitHostPort(c.Listen)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+		return fmt.Errorf("listen: invalid port %q", port)
+	}
+	return nil
+}
+
+func (c *Config) validateUpstreams() error {
+	if len(c.Upstreams) == 0 {
+		return errors.New("upstreams: at least one is required")
+	}
+	var errs []error
+	seen := make(map[string]bool)
+	for i, u := range c.Upstreams {
+		at := fmt.Sprintf("upstreams[%d]", i)
+		if u.Name == "" {
+			errs = append(errs, fmt.Errorf("%s: name is required", at))
+		} else if seen[u.Name] {
+			errs = append(errs, fmt.Errorf("%s: duplicate name %q", at, u.Name))
+		}
+		seen[u.Name] = true
+
+		if len(u.Targets) == 0 {
+			errs = append(errs, fmt.Errorf("%s: at least one target is required", at))
+		}
+		for j, target := range u.Targets {
+			if err := validateTarget(target); err != nil {
+				errs = append(errs, fmt.Errorf("%s.targets[%d]: %w", at, j, err))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func validateTarget(target string) error {
+	u, err := url.Parse(target)
+	if err != nil {
+		return err
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return fmt.Errorf("%q must be an absolute http or https URL", target)
+	}
+	return nil
+}
+
+func (c *Config) validateRoutes() error {
+	if len(c.Routes) == 0 {
+		return errors.New("routes: at least one is required")
+	}
+	upstreams := make(map[string]bool)
+	for _, u := range c.Upstreams {
+		upstreams[u.Name] = true
+	}
+	var errs []error
+	seen := make(map[string]bool)
+	for i, r := range c.Routes {
+		at := fmt.Sprintf("routes[%d]", i)
+		if !strings.HasPrefix(r.PathPrefix, "/") {
+			errs = append(errs, fmt.Errorf("%s: path_prefix %q must start with /", at, r.PathPrefix))
+		}
+		key := strings.ToLower(r.Host) + r.PathPrefix
+		if seen[key] {
+			errs = append(errs, fmt.Errorf("%s: duplicate host and path_prefix %q", at, key))
+		}
+		seen[key] = true
+
+		if !upstreams[r.Upstream] {
+			errs = append(errs, fmt.Errorf("%s: unknown upstream %q", at, r.Upstream))
+		}
+		if r.Shadow == nil {
+			continue
+		}
+		if !upstreams[r.Shadow.Upstream] {
+			errs = append(errs, fmt.Errorf("%s.shadow: unknown upstream %q", at, r.Shadow.Upstream))
+		} else if r.Shadow.Upstream == r.Upstream {
+			// Shadowing to the primary would run every sampled write twice.
+			errs = append(errs, fmt.Errorf("%s.shadow: upstream must differ from the primary %q", at, r.Upstream))
+		}
+		// Written as a negation so that NaN is rejected too.
+		if p := r.Shadow.SamplePercent; !(p > 0 && p <= 100) {
+			errs = append(errs, fmt.Errorf("%s.shadow: sample_percent %v must be above 0 and at most 100", at, p))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (d *Diff) validate() error {
+	var errs []error
+	for i, rule := range d.Ignore {
+		at := fmt.Sprintf("diff.ignore[%d]", i)
+		if rule.Path == "" && rule.Value == "" {
+			errs = append(errs, fmt.Errorf("%s: path or value is required", at))
+		}
+		if rule.Path != "" && !strings.HasPrefix(rule.Path, "/") {
+			errs = append(errs, fmt.Errorf("%s: path %q must start with /", at, rule.Path))
+		}
+		if _, err := path.Match(rule.Path, ""); err != nil {
+			errs = append(errs, fmt.Errorf("%s: path %q: %w", at, rule.Path, err))
+		}
+		if _, err := regexp.Compile(rule.Value); err != nil {
+			errs = append(errs, fmt.Errorf("%s: value: %w", at, err))
+		}
+	}
+	return errors.Join(errs...)
+}

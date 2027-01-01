@@ -1,0 +1,27 @@
+listen: ":8080"
+
+upstreams:
+  - name: production
+    targets:
+      - http://127.0.0.1:8081
+      - http://127.0.0.1:8082
+  - name: staging
+    targets:
+      - http://127.0.0.1:9081
+
+routes:
+  # Served by production; a quarter of requests are also copied to staging.
+  - path_prefix: /api/
+    upstream: production
+    shadow:
+      upstream: staging
+      sample_percent: 25
+  - path_prefix: /
+    upstream: production
+
+diff:
+  ignore:
+    # Drop a field wherever this path glob matches.
+    - path: /meta/*/request_id
+    # Drop any value that looks like an RFC 3339 timestamp.
+    - value: '^\d{4}-\d{2}-\d{2}T'
