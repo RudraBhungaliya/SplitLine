@@ -86,6 +86,10 @@ func validateTarget(target string) error {
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return fmt.Errorf("%q must be an absolute http or https URL", target)
 	}
+	if u.User != nil {
+		// Not echoed, because the URL holds a password.
+		return errors.New("credentials in a target URL are not supported")
+	}
 	return nil
 }
 

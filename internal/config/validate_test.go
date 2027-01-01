@@ -56,7 +56,7 @@ func TestValidateUpstreams(t *testing.T) {
 	invalid(t, "no name", func(c *Config) { c.Upstreams[0].Name = "" }, "upstreams[0]: name is required")
 	invalid(t, "duplicate", func(c *Config) { c.Upstreams[1].Name = "production" }, `upstreams[1]: duplicate name "production"`)
 	invalid(t, "no targets", func(c *Config) { c.Upstreams[0].Targets = nil }, "upstreams[0]: at least one target")
-	for _, target := range []string{"", "127.0.0.1:80", "localhost:80", "ftp://host", "http://", "http://:80", "http://a b"} {
+	for _, target := range []string{"", "127.0.0.1:80", "localhost:80", "ftp://host", "http://", "http://:80", "http://a b", "http://user:pw@host"} {
 		invalid(t, "target "+target, func(c *Config) { c.Upstreams[0].Targets[1] = target }, "upstreams[0].targets[1]: ")
 	}
 }
