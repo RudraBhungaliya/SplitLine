@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 )
 
 // invalid loads the sample, breaks it with mutate and expects every want
@@ -43,6 +44,11 @@ func TestValidateListen(t *testing.T) {
 	for _, listen := range []string{"", "8080", ":http", ":70000", "::1:80"} {
 		invalid(t, listen, func(c *Config) { c.Listen = listen }, "listen: ")
 	}
+}
+
+func TestValidateTimeouts(t *testing.T) {
+	invalid(t, "zero", func(c *Config) { c.Timeouts.Idle = 0 }, "timeouts.idle: ")
+	invalid(t, "negative", func(c *Config) { c.Timeouts.Connect = -time.Second }, "timeouts.connect: ")
 }
 
 func TestValidateUpstreams(t *testing.T) {

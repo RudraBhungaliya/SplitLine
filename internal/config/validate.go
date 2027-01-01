@@ -9,12 +9,14 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Validate reports every problem in the configuration, not only the first.
 func (c *Config) Validate() error {
 	return errors.Join(
 		c.validateListen(),
+		c.Timeouts.validate(),
 		c.validateUpstreams(),
 		c.validateRoutes(),
 		c.Diff.validate(),
@@ -28,6 +30,23 @@ func (c *Config) validateListen() error {
 	}
 	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
 		return fmt.Errorf("listen: invalid port %q", port)
+	}
+	return nil
+}
+
+func (t *Timeouts) validate() error {
+	return errors.Join(
+		validateTimeout("timeouts.read_header", t.ReadHeader),
+		validateTimeout("timeouts.connect", t.Connect),
+		validateTimeout("timeouts.response_header", t.ResponseHeader),
+		validateTimeout("timeouts.idle", t.Idle),
+		validateTimeout("timeouts.shutdown", t.Shutdown),
+	)
+}
+
+func validateTimeout(at string, d time.Duration) error {
+	if d <= 0 {
+		return fmt.Errorf("%s: %v must be positive", at, d)
 	}
 	return nil
 }

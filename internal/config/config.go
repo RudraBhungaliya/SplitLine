@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -15,9 +16,28 @@ import (
 // request handlers share it across goroutines.
 type Config struct {
 	Listen    string     `yaml:"listen"`
+	Timeouts  Timeouts   `yaml:"timeouts"`
 	Upstreams []Upstream `yaml:"upstreams"`
 	Routes    []Route    `yaml:"routes"`
 	Diff      Diff       `yaml:"diff"`
+}
+
+// Timeouts bounds each stage of a connection. Omitted fields keep the defaults
+// from defaultTimeouts.
+type Timeouts struct {
+	ReadHeader     time.Duration `yaml:"read_header"`     // client sends its request headers
+	Connect        time.Duration `yaml:"connect"`         // dial an upstream, and again for its TLS handshake
+	ResponseHeader time.Duration `yaml:"response_header"` // upstream starts to respond
+	Idle           time.Duration `yaml:"idle"`            // unused keep-alive connections, both sides
+	Shutdown       time.Duration `yaml:"shutdown"`        // in-flight requests finish after a stop signal
+}
+
+var defaultTimeouts = Timeouts{
+	ReadHeader:     10 * time.Second,
+	Connect:        5 * time.Second,
+	ResponseHeader: 30 * time.Second,
+	Idle:           90 * time.Second,
+	Shutdown:       15 * time.Second,
 }
 
 // Upstream is a named group of interchangeable backend servers.
@@ -69,7 +89,7 @@ func parse(data []byte) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true) // a misspelled key must fail, not be silently ignored
 
-	var cfg Config
+	cfg := Config{Timeouts: defaultTimeouts}
 	if err := dec.Decode(&cfg); errors.Is(err, io.EOF) {
 		return nil, errors.New("configuration is empty")
 	} else if err != nil {
