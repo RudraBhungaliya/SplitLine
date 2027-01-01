@@ -1,0 +1,1 @@
+latency: {max_delta_ms: 50, max_ratio: 2}

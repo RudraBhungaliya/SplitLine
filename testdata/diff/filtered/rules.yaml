@@ -1,0 +1,5 @@
+ignore:
+  - $.meta.timestamp
+  - $.items.*.id
+presets: [uuid]
+unordered: [$.items]

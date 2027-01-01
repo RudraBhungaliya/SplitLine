@@ -1,0 +1,12 @@
+{
+  "match": false,
+  "differences": [
+    {
+      "part": "body",
+      "path": "$.total",
+      "kind": "changed",
+      "primary": 2,
+      "shadow": 3
+    }
+  ]
+}

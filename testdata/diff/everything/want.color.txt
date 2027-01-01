@@ -1,0 +1,13 @@
+12 differences
+[33m~ status: 200 → 500[0m
+[33m~ header Content-Type: "application/json" → "text/json"[0m
+[31m- header X-Cache: "hit"[0m
+[32m+ header X-Debug: "1"[0m
+[33m~ body $.address.city: "Paris" → "Lyon"[0m
+[32m+ body $.address["geo.lat"]: 45.7[0m
+[31m- body $.email: null[0m
+[35m! body $.id: 7 → "7"[0m
+[33m~ body $.name: "Ada" → "Ada <b>"[0m
+[31m- body $.roles.1: "dev"[0m
+[33m~ latency max_delta_ms: 12 → 95.5[0m
+[33m~ latency max_ratio: 12 → 95.5[0m
