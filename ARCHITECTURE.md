@@ -287,3 +287,6 @@ public visitors.
 | `spf13/cobra` | Subcommands with POSIX short and long flags |
 | `gopkg.in/yaml.v3` | No YAML support in the standard library |
 | `fsnotify/fsnotify` | No file-change notification in the standard library |
+| `klauspost/compress` | No public zstd package in the standard library |
+| `prometheus/client_golang` | The Prometheus exposition format |
+| `charm.land/bubbletea`, `charm.land/lipgloss` | Terminal dashboard; version 2, as version 1 queries the terminal in every command |
