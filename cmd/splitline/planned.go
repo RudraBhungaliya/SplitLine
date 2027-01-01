@@ -15,17 +15,6 @@ func notImplemented(phase int) func(*cobra.Command, []string) error {
 	}
 }
 
-func newUpCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "up",
-		Short: "Start the proxy (not implemented yet)",
-		Args:  cobra.NoArgs,
-		RunE:  notImplemented(2),
-	}
-	cmd.Flags().StringP("config", "c", defaultConfigPath, "configuration file")
-	return cmd
-}
-
 func newDiffCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "diff",

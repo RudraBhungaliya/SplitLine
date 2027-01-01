@@ -53,7 +53,6 @@ func TestValidateRejectsBadConfig(t *testing.T) {
 // success before they do anything.
 func TestPlannedCommands(t *testing.T) {
 	for _, line := range []string{
-		"up -c splitline.yaml",
 		"replay -f capture.slc --target http://localhost:8081 --rate 10x",
 		"diff -a primary.json -b shadow.json --rules rules.yaml",
 	} {
