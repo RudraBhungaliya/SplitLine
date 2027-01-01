@@ -1,0 +1,214 @@
+// Package diff finds meaningful differences between two responses.
+package diff
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/RudraBhungaliya/SplitLine/pkg/api"
+)
+
+const (
+	maxDifferences = 100 // beyond this, the responses are simply different
+	maxExcerpt     = 200 // bytes of a non-JSON body shown in a difference
+)
+
+// Response is one side of a comparison.
+type Response struct {
+	Status int
+	Body   []byte
+}
+
+// Comparer compares responses. The zero value reports every difference. It is
+// safe for concurrent use.
+type Comparer struct{}
+
+// Compare reports how shadow deviates from primary.
+func (c *Comparer) Compare(primary, shadow Response) api.DiffResult {
+	r := &run{result: api.DiffResult{Differences: []api.Difference{}}}
+	if primary.Status != shadow.Status {
+		r.add(api.Difference{Part: api.PartStatus, Kind: api.KindChanged, Primary: primary.Status, Shadow: shadow.Status})
+	}
+	r.compareBodies(primary.Body, shadow.Body)
+	r.result.Match = len(r.result.Differences) == 0
+	return r.result
+}
+
+// run is the state of one comparison.
+type run struct {
+	result api.DiffResult
+}
+
+func (r *run) add(d api.Difference) {
+	if len(r.result.Differences) == maxDifferences {
+		r.result.Truncated = true
+		return
+	}
+	r.result.Differences = append(r.result.Differences, d)
+}
+
+func (r *run) addBody(path []string, kind api.Kind, primary, shadow any) {
+	r.add(api.Difference{Part: api.PartBody, Path: formatPath(path), Kind: kind, Primary: primary, Shadow: shadow})
+}
+
+// compareBodies compares JSON by structure and anything else byte by byte.
+func (r *run) compareBodies(primary, shadow []byte) {
+	if bytes.Equal(primary, shadow) {
+		return
+	}
+	p, pErr := parseJSON(primary)
+	s, sErr := parseJSON(shadow)
+	switch {
+	case pErr == nil && sErr == nil:
+		r.compareValues(nil, p, s)
+	case pErr != nil && sErr != nil:
+		r.addBody(nil, api.KindChanged, excerpt(primary), excerpt(shadow))
+	default: // only one side is JSON
+		r.addBody(nil, api.KindType, excerpt(primary), excerpt(shadow))
+	}
+}
+
+func (r *run) compareValues(path []string, primary, shadow any) {
+	if typeName(primary) != typeName(shadow) {
+		r.addBody(path, api.KindType, primary, shadow)
+		return
+	}
+	switch p := primary.(type) {
+	case map[string]any:
+		r.compareObjects(path, p, shadow.(map[string]any))
+	case []any:
+		r.compareArrays(path, p, shadow.([]any))
+	case json.Number:
+		if canonicalNumber(p) != canonicalNumber(shadow.(json.Number)) {
+			r.addBody(path, api.KindChanged, primary, shadow)
+		}
+	default: // string, bool or nil
+		if primary != shadow {
+			r.addBody(path, api.KindChanged, primary, shadow)
+		}
+	}
+}
+
+func (r *run) compareObjects(path []string, primary, shadow map[string]any) {
+	keys := make(map[string]bool, len(primary))
+	for k := range primary {
+		keys[k] = true
+	}
+	for k := range shadow {
+		keys[k] = true
+	}
+	for _, k := range slices.Sorted(maps.Keys(keys)) {
+		p, inPrimary := primary[k]
+		s, inShadow := shadow[k]
+		r.compareOptional(child(path, k), p, s, inPrimary, inShadow)
+	}
+}
+
+func (r *run) compareArrays(path []string, primary, shadow []any) {
+	for i := range max(len(primary), len(shadow)) {
+		var p, s any
+		if i < len(primary) {
+			p = primary[i]
+		}
+		if i < len(shadow) {
+			s = shadow[i]
+		}
+		r.compareOptional(child(path, strconv.Itoa(i)), p, s, i < len(primary), i < len(shadow))
+	}
+}
+
+func (r *run) compareOptional(path []string, primary, shadow any, inPrimary, inShadow bool) {
+	switch {
+	case !inShadow:
+		r.addBody(path, api.KindMissing, primary, nil)
+	case !inPrimary:
+		r.addBody(path, api.KindExtra, nil, shadow)
+	default:
+		r.compareValues(path, primary, shadow)
+	}
+}
+
+// child appends without sharing memory between siblings.
+func child(path []string, key string) []string {
+	return append(slices.Clip(path), key)
+}
+
+func typeName(v any) string {
+	switch v.(type) {
+	case map[string]any:
+		return "object"
+	case []any:
+		return "array"
+	case string:
+		return "string"
+	case json.Number:
+		return "number"
+	case bool:
+		return "boolean"
+	}
+	return "null"
+}
+
+func parseJSON(data []byte) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber() // float64 would hide differences in large integers
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("data after the JSON value")
+	}
+	return v, nil
+}
+
+// canonicalNumber gives equal numbers the same form, so that 1, 1.0 and 10e-1
+// match, without the rounding of float64.
+func canonicalNumber(n json.Number) string {
+	mantissa, exponent, _ := strings.Cut(strings.ToLower(string(n)), "e")
+	exp, err := strconv.Atoi(exponent)
+	if exponent != "" && err != nil {
+		return string(n) // absurdly large exponent
+	}
+	sign := ""
+	if mantissa[0] == '-' {
+		sign, mantissa = "-", mantissa[1:]
+	}
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	digits := strings.TrimLeft(whole+fraction, "0")
+	trimmed := strings.TrimRight(digits, "0")
+	if trimmed == "" {
+		return "0"
+	}
+	return sign + trimmed + "e" + strconv.Itoa(exp-len(fraction)+len(digits)-len(trimmed))
+}
+
+var plainKey = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+func formatPath(path []string) string {
+	var b strings.Builder
+	b.WriteByte('$')
+	for _, key := range path {
+		if plainKey.MatchString(key) {
+			b.WriteString("." + key)
+		} else {
+			quoted, _ := json.Marshal(key) // a string always encodes
+			b.WriteString("[" + string(quoted) + "]")
+		}
+	}
+	return b.String()
+}
+
+func excerpt(body []byte) string {
+	if len(body) > maxExcerpt {
+		return strings.ToValidUTF8(string(body[:maxExcerpt]), "\uFFFD") + "…"
+	}
+	return strings.ToValidUTF8(string(body), "\uFFFD")
+}
