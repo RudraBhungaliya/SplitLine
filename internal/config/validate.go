@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -15,6 +17,7 @@ func (c *Config) Validate() error {
 		c.validateListen(),
 		c.validateUpstreams(),
 		c.validateRoutes(),
+		c.Diff.validate(),
 	)
 }
 
@@ -103,6 +106,26 @@ func (c *Config) validateRoutes() error {
 		// Written as a negation so that NaN is rejected too.
 		if p := r.Shadow.SamplePercent; !(p > 0 && p <= 100) {
 			errs = append(errs, fmt.Errorf("%s.shadow: sample_percent %v must be above 0 and at most 100", at, p))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (d *Diff) validate() error {
+	var errs []error
+	for i, rule := range d.Ignore {
+		at := fmt.Sprintf("diff.ignore[%d]", i)
+		if rule.Path == "" && rule.Value == "" {
+			errs = append(errs, fmt.Errorf("%s: path or value is required", at))
+		}
+		if rule.Path != "" && !strings.HasPrefix(rule.Path, "/") {
+			errs = append(errs, fmt.Errorf("%s: path %q must start with /", at, rule.Path))
+		}
+		if _, err := path.Match(rule.Path, ""); err != nil {
+			errs = append(errs, fmt.Errorf("%s: path %q: %w", at, rule.Path, err))
+		}
+		if _, err := regexp.Compile(rule.Value); err != nil {
+			errs = append(errs, fmt.Errorf("%s: value: %w", at, err))
 		}
 	}
 	return errors.Join(errs...)
