@@ -1,0 +1,15 @@
+# Demo: production traffic is shadowed to a staging version with a wrong price.
+services:
+  splitline:
+    build: .
+    command: [up, -c, /etc/splitline/splitline.yaml]
+    volumes:
+      - ./demo:/etc/splitline:ro
+    ports:
+      - 127.0.0.1:8080:8080
+      - 127.0.0.1:9090:9090
+    depends_on: [backends]
+  backends:
+    image: nginx:alpine
+    volumes:
+      - ./demo/nginx.conf:/etc/nginx/conf.d/default.conf:ro
