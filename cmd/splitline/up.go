@@ -12,6 +12,7 @@ import (
 
 	"github.com/RudraBhungaliya/SplitLine/internal/config"
 	"github.com/RudraBhungaliya/SplitLine/internal/proxy"
+	"github.com/RudraBhungaliya/SplitLine/internal/shadow"
 	"github.com/RudraBhungaliya/SplitLine/internal/tlsutil"
 	"github.com/spf13/cobra"
 )
@@ -50,13 +51,6 @@ func up(ctx context.Context, path string) error {
 		}
 		tlsConfig = &tls.Config{GetCertificate: issuer.GetCertificate}
 	}
-	for _, r := range cfg.Routes {
-		if r.Shadow != nil {
-			slog.Warn("shadowing is not implemented yet, so this route only reaches its primary upstream",
-				"host", r.Host, "path_prefix", r.PathPrefix)
-		}
-	}
-
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
@@ -72,5 +66,11 @@ func up(ctx context.Context, path string) error {
 			slog.Error("hot reload is off", "error", err)
 		}
 	})
-	return proxy.Serve(ctx, ln, proxy.New(background, store.Current), tlsConfig, cfg.Timeouts)
+	handler := proxy.New(background, store.Current)
+	err = proxy.Serve(ctx, ln, handler, tlsConfig, cfg.Timeouts)
+	if s := handler.ShadowStats(); s != (shadow.Stats{}) {
+		slog.Info("shadow traffic totals", "sent", s.Sent, "failed", s.Failed, "dropped_queue_full", s.QueueFull,
+			"dropped_memory_full", s.MemoryFull, "skipped_too_large", s.TooLarge, "skipped_incomplete", s.Incomplete)
+	}
+	return err
 }

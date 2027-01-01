@@ -22,12 +22,18 @@ type route struct {
 	prefix   string
 	timeout  time.Duration // zero means no limit
 	upstream *upstream
+	shadow   *config.Shadow // nil disables shadowing
+	shadowTo *upstream
 }
 
 func newTable(cfg *config.Config, upstreams map[string]*upstream) *table {
 	t := &table{cfg: cfg, upstreams: upstreams}
 	for _, r := range cfg.Routes {
-		t.routes = append(t.routes, route{r.Host, r.PathPrefix, r.Timeout, upstreams[r.Upstream]})
+		compiled := route{host: r.Host, prefix: r.PathPrefix, timeout: r.Timeout, upstream: upstreams[r.Upstream]}
+		if r.Shadow != nil {
+			compiled.shadow, compiled.shadowTo = r.Shadow, upstreams[r.Shadow.Upstream]
+		}
+		t.routes = append(t.routes, compiled)
 	}
 	// A route for a specific host beats any-host routes; then the longest
 	// prefix wins. File order does not matter.

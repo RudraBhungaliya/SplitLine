@@ -25,6 +25,8 @@ routes:
     shadow:
       upstream: staging
       sample_percent: 25
+      set_headers: # on the copies only
+        X-Shadow: "1"
   - path_prefix: /
     upstream: production
 

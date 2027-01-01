@@ -22,7 +22,7 @@ client ──▶ proxy ──▶ balancer / circuit ──▶ primary upstream
 | CLI: `up`, `validate`, `ca init`, `version` | `cmd/splitline` | Done |
 | Proxy, dynamic TLS | `internal/proxy`, `internal/tlsutil` | Done |
 | Load balancing, circuit breaker | `internal/balancer`, `internal/circuit` | Done |
-| Traffic shadowing | `internal/shadow` | Phase 4 |
+| Traffic shadowing | `internal/shadow` | Done |
 | Response diffing | `internal/diff` | Phase 5 |
 | Record and replay | `internal/cassette`, `internal/replay` | Phase 6 |
 | Metrics, terminal dashboard | `internal/metrics`, `internal/tui` | Phase 7 |
@@ -55,8 +55,8 @@ file is broken, it logs the error and keeps the previous configuration.
 It also checks the content every 2 seconds, because fsnotify can miss changes on
 macOS. Events make a reload prompt; the check guarantees it.
 
-Routes, upstreams and diff rules apply from the next request. `listen`, `tls` and
-`timeouts` are read once at startup; changing them logs a warning.
+Routes, upstreams and diff rules apply from the next request. `listen`, `tls`,
+`timeouts` and `shadowing` are read once at startup; changing them logs a warning.
 
 ## Proxy
 
@@ -116,6 +116,49 @@ therefore rejects all its traffic until the cooldown ends.
 
 A reload keeps the latencies, circuits and health of upstreams whose own settings
 did not change.
+
+## Shadowing
+
+A route with a `shadow` block copies a sample of its requests to a second
+upstream. Clients only ever get the primary's response.
+
+1. `Pool.Tee` decides whether to copy the request. If so, the body is recorded
+   into a pooled buffer while it streams to the primary.
+2. When the primary response ends, `Copy.Submit` queues the copy. It never waits:
+   if the queue is full, a copy is dropped.
+3. A fixed set of workers sends the copies through the same forwarding code as
+   production traffic, including the shadow upstream's balancing and circuit
+   breaker, and discards the responses.
+
+| `routes[].shadow` | Default | Meaning |
+| --- | --- | --- |
+| `upstream` | required | Where copies go |
+| `sample_percent` | required | Share of matching requests to copy, up to 100 |
+| `match_headers` | none | Copy only requests that have all these header values |
+| `set_headers` | none | Headers set on the copy only |
+| `max_body_bytes` | 1 MiB | Skip requests with a larger body |
+
+| `shadowing` (all routes) | Default | Meaning |
+| --- | --- | --- |
+| `workers` | 64 | Copies sent at the same time |
+| `queue` | 1024 | Copies waiting for a worker |
+| `drop` | `newest` | Drop the `newest` or `oldest` copy when the queue is full |
+| `max_memory_bytes` | 64 MiB | Request bodies held by all copies |
+| `timeout` | 10s | For one copy, including its response |
+
+Before shadowing production traffic, note that:
+
+- **Writes are copied too.** The shadow service must not share a database with
+  production or contact real customers. `set_headers` lets it recognize copies.
+- **Credentials are copied too.** Cookies and `Authorization` headers reach the
+  shadow upstream, so it needs the same protection as production.
+- **Order is not guaranteed.** Workers send copies in parallel.
+- **Some requests are never copied:** WebSocket upgrades, and requests whose body
+  the primary did not read to the end.
+- **Queued copies are discarded at shutdown.**
+
+Shadow errors are counted, not logged one by one, so a staging outage cannot
+flood the log. `up` logs the totals when it exits.
 
 ## TLS
 

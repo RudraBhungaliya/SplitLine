@@ -18,6 +18,7 @@ type Config struct {
 	Listen    string     `yaml:"listen"`
 	TLS       *TLS       `yaml:"tls"` // nil serves plain HTTP
 	Timeouts  Timeouts   `yaml:"timeouts"`
+	Shadowing Shadowing  `yaml:"shadowing"`
 	Upstreams []Upstream `yaml:"upstreams"`
 	Routes    []Route    `yaml:"routes"`
 	Diff      Diff       `yaml:"diff"`
@@ -46,6 +47,31 @@ var defaultTimeouts = Timeouts{
 	ResponseHeader: 30 * time.Second,
 	Idle:           90 * time.Second,
 	Shutdown:       15 * time.Second,
+}
+
+// Values of Shadowing.Drop.
+const (
+	DropNewest = "newest" // the default: refuse new copies while the queue is full
+	DropOldest = "oldest" // discard the copy that waited longest
+)
+
+// Shadowing limits the resources that shadow traffic may use, over all routes.
+// Whatever exceeds them is dropped and counted, never waited for. Omitted
+// fields keep the defaults from defaultShadowing.
+type Shadowing struct {
+	Workers   int           `yaml:"workers"`          // copies sent at the same time
+	Queue     int           `yaml:"queue"`            // copies waiting for a worker
+	Drop      string        `yaml:"drop"`             // which copy to drop when the queue is full
+	MaxMemory int64         `yaml:"max_memory_bytes"` // for the request bodies of all copies
+	Timeout   time.Duration `yaml:"timeout"`          // for one copy, including its response
+}
+
+var defaultShadowing = Shadowing{
+	Workers:   64,
+	Queue:     1024,
+	Drop:      DropNewest,
+	MaxMemory: 64 << 20,
+	Timeout:   10 * time.Second,
 }
 
 // Values of Upstream.Balance.
@@ -97,7 +123,17 @@ type Route struct {
 type Shadow struct {
 	Upstream      string  `yaml:"upstream"`
 	SamplePercent float64 `yaml:"sample_percent"`
+
+	// MatchHeaders restricts shadowing to requests that carry all these values.
+	MatchHeaders map[string]string `yaml:"match_headers"`
+	// SetHeaders is added to the copy only, never to the primary request.
+	SetHeaders map[string]string `yaml:"set_headers"`
+	// MaxBodyBytes skips requests with a larger body. Zero means
+	// defaultMaxBodyBytes.
+	MaxBodyBytes int64 `yaml:"max_body_bytes"`
 }
+
+const defaultMaxBodyBytes = 1 << 20
 
 // Diff configures how primary and shadow responses are compared.
 type Diff struct {
@@ -128,7 +164,7 @@ func parse(data []byte) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true) // a misspelled key must fail, not be silently ignored
 
-	cfg := Config{Timeouts: defaultTimeouts}
+	cfg := Config{Timeouts: defaultTimeouts, Shadowing: defaultShadowing}
 	if err := dec.Decode(&cfg); errors.Is(err, io.EOF) {
 		return nil, errors.New("configuration is empty")
 	} else if err != nil {
@@ -138,6 +174,11 @@ func parse(data []byte) (*Config, error) {
 		return nil, errors.New("only one YAML document is allowed")
 	} else if !errors.Is(err, io.EOF) {
 		return nil, err
+	}
+	for _, r := range cfg.Routes {
+		if r.Shadow != nil && r.Shadow.MaxBodyBytes == 0 {
+			r.Shadow.MaxBodyBytes = defaultMaxBodyBytes
+		}
 	}
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)

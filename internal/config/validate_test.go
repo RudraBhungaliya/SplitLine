@@ -129,6 +129,23 @@ func TestValidateHealthCheck(t *testing.T) {
 	}
 }
 
+func TestValidateShadowing(t *testing.T) {
+	invalid(t, "workers", func(c *Config) { c.Shadowing.Workers = 0 }, "shadowing: workers")
+	invalid(t, "queue", func(c *Config) { c.Shadowing.Queue = -1 }, "shadowing: workers")
+	invalid(t, "memory", func(c *Config) { c.Shadowing.MaxMemory = 0 }, "shadowing: workers")
+	invalid(t, "drop", func(c *Config) { c.Shadowing.Drop = "random" }, "shadowing: drop")
+	invalid(t, "timeout", func(c *Config) { c.Shadowing.Timeout = 0 }, "shadowing.timeout: ")
+}
+
+func TestValidateShadowHeadersAndBody(t *testing.T) {
+	invalid(t, "body", func(c *Config) { c.Routes[0].Shadow.MaxBodyBytes = -1 }, "routes[0].shadow: max_body_bytes")
+	for _, name := range []string{"", "a b", "Bad:", "host"} {
+		invalid(t, "name "+name, func(c *Config) { c.Routes[0].Shadow.SetHeaders = map[string]string{name: "x"} }, "routes[0].shadow.set_headers: ")
+		invalid(t, "name "+name, func(c *Config) { c.Routes[0].Shadow.MatchHeaders = map[string]string{name: "x"} }, "routes[0].shadow.match_headers: ")
+	}
+	invalid(t, "value", func(c *Config) { c.Routes[0].Shadow.SetHeaders = map[string]string{"X-A": "1\r\nX-B: 2"} }, "line break")
+}
+
 func TestValidateReportsEveryProblem(t *testing.T) {
 	invalid(t, "all", func(c *Config) {
 		c.Listen = ""

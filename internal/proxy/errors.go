@@ -12,6 +12,12 @@ import (
 
 // handleError answers a request that got no response from its upstream.
 func handleError(w http.ResponseWriter, r *http.Request, err error) {
+	// Shadow copies take the error themselves. Logging each one would let a
+	// staging outage flood the log of the production proxy.
+	if rec, ok := w.(interface{ ProxyError(error) }); ok {
+		rec.ProxyError(err)
+		return
+	}
 	status := http.StatusBadGateway
 	if errors.Is(err, balancer.ErrUnavailable) {
 		status = http.StatusServiceUnavailable
