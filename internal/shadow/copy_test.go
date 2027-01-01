@@ -107,7 +107,7 @@ func TestMemoryIsBounded(t *testing.T) {
 		send("123456")
 		send("12345") // 11 bytes in total
 		send("1234")
-		expectStats(t, p, Stats{MemoryFull: 1, BufferedBytes: 10})
+		expectStats(t, p, Stats{MemoryFull: 1, Queued: 1, BufferedBytes: 10})
 		close(release)
 		expectStats(t, p, Stats{Sent: 2, MemoryFull: 1}) // all memory is returned
 	})

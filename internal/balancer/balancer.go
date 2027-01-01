@@ -29,6 +29,7 @@ type Target struct {
 	URL     *url.URL
 	waiting atomic.Int64 // attempts without response headers yet
 	latency latency
+	history histogram
 	breaker *circuit.Breaker // nil if not configured
 	down    atomic.Bool      // set by health checks
 }
@@ -92,6 +93,7 @@ func (t *Target) available() bool {
 // response headers or an error.
 func (t *Target) Done(took time.Duration, ok bool) {
 	t.waiting.Add(-1)
+	t.history.observe(took)
 	if !ok {
 		took = max(took, failurePenalty)
 	}
@@ -108,3 +110,23 @@ func (t *Target) Done(took time.Duration, ok bool) {
 // Cancel releases a target whose attempt says nothing about its health, such as
 // one that the client abandoned.
 func (t *Target) Cancel() { t.waiting.Add(-1) }
+
+// TargetStats describes a target at one moment.
+type TargetStats struct {
+	URL       string
+	Healthy   bool          // according to health checks, if there are any
+	Circuit   circuit.State // Closed without a circuit breaker
+	Latencies Latencies     // of all attempts until response headers or an error
+}
+
+// Stats returns the state of every target in the order of the configuration.
+func (b *Balancer) Stats() []TargetStats {
+	stats := make([]TargetStats, len(b.targets))
+	for i, t := range b.targets {
+		stats[i] = TargetStats{URL: t.URL.String(), Healthy: !t.down.Load(), Latencies: t.history.snapshot()}
+		if t.breaker != nil {
+			stats[i].Circuit = t.breaker.State()
+		}
+	}
+	return stats
+}
