@@ -62,8 +62,8 @@ func TestClientDisconnectIsNotAFailure(t *testing.T) {
 	finished := make(chan struct{}, 2)
 	handler := New(t.Context(), fixed(cfg))
 	proxy := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() { finished <- struct{}{} }() // the handler aborts
 		handler.ServeHTTP(w, r)
-		finished <- struct{}{}
 	}))
 
 	ctx, disconnect := context.WithCancel(t.Context())

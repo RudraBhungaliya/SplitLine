@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RudraBhungaliya/SplitLine/internal/cassette"
 	"github.com/RudraBhungaliya/SplitLine/internal/config"
 	"github.com/RudraBhungaliya/SplitLine/internal/shadow"
 )
@@ -179,5 +181,31 @@ func TestLiveDiff(t *testing.T) {
 		waitStats(t, h, func(s shadow.Stats) bool {
 			return s.Matched == tc.matched && s.Drifted == tc.drifted && s.BufferedBytes == 0
 		})
+	}
+}
+
+// The client saw no answer, so there is nothing to compare or record.
+func TestClientDisconnectIsNotDrift(t *testing.T) {
+	arrived := make(chan struct{}, 1)
+	production := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived <- struct{}{}
+		hang(w, r)
+	}))
+	staging := serve(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	cfg := shadowConfig(production.URL, staging.URL)
+	cfg.Recording = cassette.DefaultRecording()
+	cfg.Recording.Enabled, cfg.Recording.Dir = true, t.TempDir()
+	h := New(t.Context(), fixed(cfg))
+	proxy := serve(t, h)
+
+	ctx, hangUp := context.WithCancel(t.Context())
+	go func() { <-arrived; hangUp() }()
+	if res, err := http.DefaultClient.Do(newRequest(t, "GET", proxy.URL, nil).WithContext(ctx)); err == nil {
+		res.Body.Close()
+		t.Fatal("expected an error")
+	}
+	waitStats(t, h, func(s shadow.Stats) bool { return s.Sent == 1 })
+	if s := h.ShadowStats(); s.Drifted != 0 || h.Recorded().Frames.Load() != 0 {
+		t.Errorf("got %+v, recorded %d", s, h.Recorded().Frames.Load())
 	}
 }
