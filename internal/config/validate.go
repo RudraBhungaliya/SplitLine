@@ -16,6 +16,7 @@ import (
 func (c *Config) Validate() error {
 	return errors.Join(
 		c.validateListen(),
+		c.validateTLS(),
 		c.Timeouts.validate(),
 		c.validateUpstreams(),
 		c.validateRoutes(),
@@ -30,6 +31,13 @@ func (c *Config) validateListen() error {
 	}
 	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
 		return fmt.Errorf("listen: invalid port %q", port)
+	}
+	return nil
+}
+
+func (c *Config) validateTLS() error {
+	if c.TLS != nil && (c.TLS.CACert == "" || c.TLS.CAKey == "") {
+		return errors.New("tls: ca_cert and ca_key are both required")
 	}
 	return nil
 }

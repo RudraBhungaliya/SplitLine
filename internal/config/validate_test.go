@@ -46,6 +46,11 @@ func TestValidateListen(t *testing.T) {
 	}
 }
 
+func TestValidateTLS(t *testing.T) {
+	invalid(t, "no key", func(c *Config) { c.TLS = &TLS{CACert: "ca.pem"} }, "tls: ")
+	invalid(t, "no cert", func(c *Config) { c.TLS = &TLS{CAKey: "ca.key"} }, "tls: ")
+}
+
 func TestValidateTimeouts(t *testing.T) {
 	invalid(t, "zero", func(c *Config) { c.Timeouts.Idle = 0 }, "timeouts.idle: ")
 	invalid(t, "negative", func(c *Config) { c.Timeouts.Connect = -time.Second }, "timeouts.connect: ")

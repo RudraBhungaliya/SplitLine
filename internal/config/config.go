@@ -16,10 +16,18 @@ import (
 // request handlers share it across goroutines.
 type Config struct {
 	Listen    string     `yaml:"listen"`
+	TLS       *TLS       `yaml:"tls"` // nil serves plain HTTP
 	Timeouts  Timeouts   `yaml:"timeouts"`
 	Upstreams []Upstream `yaml:"upstreams"`
 	Routes    []Route    `yaml:"routes"`
 	Diff      Diff       `yaml:"diff"`
+}
+
+// TLS terminates HTTPS with certificates issued on demand by a local CA, which
+// "splitline ca init" creates.
+type TLS struct {
+	CACert string `yaml:"ca_cert"` // PEM file
+	CAKey  string `yaml:"ca_key"`  // PEM file
 }
 
 // Timeouts bounds each stage of a connection. Omitted fields keep the defaults
