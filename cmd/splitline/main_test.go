@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,7 +55,6 @@ func TestValidateRejectsBadConfig(t *testing.T) {
 func TestPlannedCommands(t *testing.T) {
 	for _, line := range []string{
 		"replay -f capture.slc --target http://localhost:8081 --rate 10x",
-		"diff -a primary.json -b shadow.json --rules rules.yaml",
 	} {
 		if _, err := run(t, strings.Fields(line)...); err == nil || !strings.Contains(err.Error(), "not implemented yet") {
 			t.Errorf("%s: got %v", line, err)
@@ -69,5 +69,34 @@ func TestCAInit(t *testing.T) {
 	}
 	if _, err := run(t, "ca", "init", "--dir", dir); err == nil {
 		t.Error("a second run must not replace the CA")
+	}
+}
+
+func TestDiff(t *testing.T) {
+	dir := "../../testdata/diff/filtered/"
+	args := []string{"diff", "-a", dir + "primary.json", "-b", dir + "shadow.json"}
+	out, err := run(t, append(args, "--rules", dir+"rules.yaml")...)
+	if !errors.Is(err, errRegression) || out != "1 difference\n~ body $.total: 2 → 3\n" {
+		t.Errorf("got %q, %v", out, err)
+	}
+	if out, err = run(t, append(args, "--format", "json")...); !errors.Is(err, errRegression) || !strings.HasPrefix(out, "{") {
+		t.Errorf("got %q, %v", out, err)
+	}
+	if out, err = run(t, "diff", "-a", dir+"primary.json", "-b", dir+"primary.json"); err != nil || out != "responses match\n" {
+		t.Errorf("got %q, %v", out, err)
+	}
+}
+
+func TestDiffTrouble(t *testing.T) {
+	good := "../../testdata/diff/match/primary.json"
+	for _, args := range [][]string{
+		{"diff", "-a", good},
+		{"diff", "-a", good, "-b", "absent.json"},
+		{"diff", "-a", good, "-b", good, "--rules", "absent.yaml"},
+		{"diff", "-a", good, "-b", good, "--format", "xml"},
+	} {
+		if _, err := run(t, args...); err == nil || errors.Is(err, errRegression) {
+			t.Errorf("%v: got %v", args, err)
+		}
 	}
 }

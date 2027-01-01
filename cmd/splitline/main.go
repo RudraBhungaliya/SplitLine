@@ -3,13 +3,18 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 )
 
 func main() {
-	if err := newRootCmd().Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, "splitline:", err)
+	err := newRootCmd().Execute()
+	if errors.Is(err, errRegression) {
 		os.Exit(1)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "splitline:", err)
+		os.Exit(2)
 	}
 }
