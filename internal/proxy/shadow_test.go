@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -207,5 +208,21 @@ func TestClientDisconnectIsNotDrift(t *testing.T) {
 	waitStats(t, h, func(s shadow.Stats) bool { return s.Sent == 1 })
 	if s := h.ShadowStats(); s.Drifted != 0 || h.Recorded().Frames.Load() != 0 {
 		t.Errorf("got %+v, recorded %d", s, h.Recorded().Frames.Load())
+	}
+}
+
+func TestRecentDrifts(t *testing.T) {
+	answer := func(body string) string {
+		return serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, body) })).URL
+	}
+	h := New(t.Context(), fixed(shadowConfig(answer(`{"n":1}`), answer(`{"n":2}`))))
+	proxy := serve(t, h)
+	for n := range 12 {
+		status(t, "GET", fmt.Sprintf("%s/%d?token=x", proxy.URL, n), nil)
+		waitStats(t, h, func(s shadow.Stats) bool { return s.Drifted == int64(n+1) })
+	}
+	got := h.RecentDrifts()
+	if last := got[len(got)-1]; len(got) != 10 || got[0].Path != "/2" || last.Path != "/11" || last.First != "body $.n changed" || last.Differences != 1 || last.RequestID == "" {
+		t.Errorf("got %+v", got)
 	}
 }
